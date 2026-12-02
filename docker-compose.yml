@@ -1,0 +1,17 @@
+services:
+  ithub:
+    build: .
+    image: ithub:1.0.0
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # Required. Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"
+      ITHUB_SECRET_KEY: ${ITHUB_SECRET_KEY:?Set ITHUB_SECRET_KEY in .env or the environment}
+      # Set to true when serving over HTTPS (behind a TLS-terminating proxy).
+      ITHUB_COOKIE_SECURE: ${ITHUB_COOKIE_SECURE:-false}
+    volumes:
+      - ithub-data:/data
+
+volumes:
+  ithub-data:

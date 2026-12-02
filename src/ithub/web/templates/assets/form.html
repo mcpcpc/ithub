@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ "Edit " ~ asset.asset_tag if asset else "New asset" }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>{{ "Edit " ~ asset.asset_tag if asset else "New asset" }}</h1>
+  {% if asset %}<a href="/assets/{{ asset.id }}">Cancel</a>{% endif %}
+</div>
+
+{% if errors %}<p class="error" role="alert">Please fix the highlighted fields.</p>{% endif %}
+
+<form method="post" action="{{ '/assets/%d/edit' % asset.id if asset else '/assets/new' }}">
+  {{ m.csrf() }}
+  {% if asset %}<input type="hidden" name="version" value="{{ values.get('version', asset.version) }}">{% endif %}
+
+  <fieldset>
+    <legend><strong>Core details</strong></legend>
+    <div class="grid">
+      {{ m.input("asset_tag", "Asset tag", values, errors, required=true, maxlength=64, hint="Unique; stored in upper case.") }}
+      {{ m.input("name", "Name / model", values, errors, maxlength=200) }}
+    </div>
+    <div class="grid">
+      <label for="status">Status <span class="required" aria-hidden="true">*</span>
+        <select id="status" name="status" required {{ m.invalid(errors, "status") }}>
+          {% for s in statuses %}<option value="{{ s.value }}" {% if values.get("status") == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select>
+        {{ m.error(errors, "status") }}
+      </label>
+      <label for="owner_id">Owner
+        <select id="owner_id" name="owner_id" {{ m.invalid(errors, "owner_id") }}>
+          <option value="">Unassigned</option>
+          {% for u in owners %}<option value="{{ u.id }}" {% if values.get("owner_id", "")|string == u.id|string %}selected{% endif %}>{{ u.username }} — {{ u.display_name }}{% if not u.active %} (inactive){% endif %}</option>{% endfor %}
+        </select>
+        {{ m.error(errors, "owner_id") }}
+      </label>
+    </div>
+    <div class="grid">
+      <label for="org_id">Assigned org <span class="required" aria-hidden="true">*</span>
+        <select id="org_id" name="org_id" required {{ m.invalid(errors, "org_id") }}>
+          <option value="">Choose an org</option>
+          {% for o in orgs %}<option value="{{ o.id }}" {% if values.get("org_id", "")|string == o.id|string %}selected{% endif %}>{{ o.name }} ({{ o.code }}){% if not o.active %} (inactive){% endif %}</option>{% endfor %}
+        </select>
+        {{ m.error(errors, "org_id") }}
+      </label>
+      <label for="location_id">Installation location <span class="required" aria-hidden="true">*</span>
+        <select id="location_id" name="location_id" required {{ m.invalid(errors, "location_id") }}>
+          <option value="">Choose a location</option>
+          {% for l in locations %}<option value="{{ l.id }}" {% if values.get("location_id", "")|string == l.id|string %}selected{% endif %}>{{ l.name }}{% if not l.active %} (inactive){% endif %}</option>{% endfor %}
+        </select>
+        {{ m.error(errors, "location_id") }}
+      </label>
+    </div>
+  </fieldset>
+
+  {% if fields %}
+  <fieldset>
+    <legend><strong>Metadata</strong></legend>
+    <div class="grid-auto">
+    {% for f in fields %}
+      {% set name = "cf_" ~ f.key %}
+      {% if f.field_type == FieldType.BOOLEAN %}
+        {{ m.checkbox(name, f.label, values, errors) }}
+      {% elif f.field_type == FieldType.CHOICE %}
+        <label for="{{ name }}">{{ f.label }}{% if f.required %} <span class="required" aria-hidden="true">*</span>{% endif %}
+          <select id="{{ name }}" name="{{ name }}" {% if f.required %}required{% endif %} {{ m.invalid(errors, name) }}>
+            <option value="">—</option>
+            {% for c in f.choices %}<option value="{{ c }}" {% if values.get(name) == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+          </select>
+          {{ m.error(errors, name) }}
+        </label>
+      {% elif f.field_type == FieldType.NUMBER %}
+        {{ m.input(name, f.label, values, errors, type="number", required=f.required) }}
+      {% elif f.field_type == FieldType.DATE %}
+        {{ m.input(name, f.label, values, errors, type="date", required=f.required) }}
+      {% elif f.field_type == FieldType.MAC_ADDRESS %}
+        {{ m.input(name, f.label, values, errors, required=f.required, maxlength=17, placeholder="AA:BB:CC:DD:EE:FF") }}
+      {% elif f.field_type == FieldType.IP_ADDRESS %}
+        {{ m.input(name, f.label, values, errors, required=f.required, maxlength=45, placeholder="10.0.0.12") }}
+      {% else %}
+        {{ m.input(name, f.label, values, errors, required=f.required, maxlength=500) }}
+      {% endif %}
+    {% endfor %}
+    </div>
+  </fieldset>
+  {% elif can(P.FIELD_MANAGE) %}
+  <p class="muted">No metadata fields are defined yet. <a href="/admin/fields">Define fields</a> such as MAC address or serial number.</p>
+  {% endif %}
+
+  <button type="submit">{{ "Save changes" if asset else "Create asset" }}</button>
+</form>
+{% endblock %}

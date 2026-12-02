@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ asset.asset_tag }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ asset.asset_tag }}</h1>
+    {% if asset.name %}<p class="muted">{{ asset.name }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    {{ m.status_badge(asset.status, "asset") }}
+    {% if can(P.ASSET_WRITE) %}<a href="/assets/{{ asset.id }}/edit" role="button">Edit</a>{% endif %}
+    <a href="/requests/new?asset_id={{ asset.id }}" role="button" class="secondary">Raise a request</a>
+  </div>
+</div>
+
+<div class="grid">
+  <article>
+    <header><strong>Core details</strong></header>
+    <dl class="details">
+      <dt>Assigned org</dt><dd>{{ asset.org.name }} ({{ asset.org.code }}){% if not asset.org.active %} <span class="muted">(inactive)</span>{% endif %}</dd>
+      <dt>Installation location</dt>
+      <dd>
+        {{ asset.location.name }}
+        {% set loc = [asset.location.site, asset.location.building, asset.location.room]|select|join(" · ") %}
+        {% if loc %}<br><small class="muted">{{ loc }}</small>{% endif %}
+      </dd>
+      <dt>Owner</dt><dd>{% if asset.owner %}{{ asset.owner.username }} — {{ asset.owner.display_name }}{% else %}—{% endif %}</dd>
+      <dt>Created</dt><dd>{{ asset.created_at|dt }}</dd>
+      <dt>Last updated</dt><dd>{{ asset.updated_at|dt }}</dd>
+    </dl>
+  </article>
+  <article>
+    <header><strong>Metadata</strong></header>
+    {% set custom = asset.custom_fields or {} %}
+    {% if custom %}
+    <dl class="details">
+      {% for f in fields if f.key in custom %}
+        <dt>{{ f.label }}{% if not f.active %} <small class="muted">(retired field)</small>{% endif %}</dt>
+        <dd>
+          {% set v = custom[f.key] %}
+          {% if v is sameas true %}Yes{% elif v is sameas false %}No{% else %}<code>{{ v }}</code>{% endif %}
+        </dd>
+      {% endfor %}
+    </dl>
+    {% else %}
+    <p class="muted">No metadata recorded.</p>
+    {% endif %}
+  </article>
+</div>
+
+<section aria-labelledby="requests-heading">
+  <h2 id="requests-heading">Requests</h2>
+  {% with rows=requests, empty="No requests reference this asset." %}{% include "requests/_table.html" %}{% endwith %}
+</section>
+
+<section aria-labelledby="history-heading">
+  <h2 id="history-heading">History</h2>
+  {{ m.history(history, labels) }}
+</section>
+{% endblock %}

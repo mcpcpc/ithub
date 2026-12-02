@@ -1,0 +1,27 @@
+{# Expects: rows (iterable of AssetRequest), empty (message) #}
+{% import "_macros.html" as m with context %}
+{% if rows %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead>
+    <tr><th>#</th><th>Summary</th><th>Type</th><th>Status</th><th>Requester</th><th>Assignee</th><th>Asset</th><th>Updated</th></tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="/requests/{{ r.id }}">#{{ r.id }}</a></td>
+      <td><a href="/requests/{{ r.id }}">{{ r.title }}</a></td>
+      <td>{{ request_type_label(r.request_type) }}</td>
+      <td>{{ m.status_badge(r.status, "request") }}</td>
+      <td>{{ r.requester.username }}</td>
+      <td>{{ r.assignee.username if r.assignee else "—" }}</td>
+      <td class="nowrap">{{ r.asset.asset_tag if r.asset else "—" }}</td>
+      <td class="nowrap">{{ r.updated_at|dt }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">{{ empty }}</p>
+{% endif %}

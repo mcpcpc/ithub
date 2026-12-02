@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<article class="narrow">
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  <p><a href="/">Back to the dashboard</a></p>
+  <small class="muted">HTTP {{ status_code }}</small>
+</article>
+{% endblock %}

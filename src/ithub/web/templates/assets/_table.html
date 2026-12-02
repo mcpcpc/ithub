@@ -1,0 +1,26 @@
+{% import "_macros.html" as m with context %}
+<p class="muted">{{ page.total }} asset{{ "" if page.total == 1 else "s" }}</p>
+{% if page.items %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead>
+    <tr><th>Asset tag</th><th>Name</th><th>Status</th><th>Org</th><th>Location</th><th>Owner</th></tr>
+  </thead>
+  <tbody>
+  {% for a in page.items %}
+    <tr>
+      <td class="nowrap"><a href="/assets/{{ a.id }}">{{ a.asset_tag }}</a></td>
+      <td>{{ a.name }}</td>
+      <td>{{ m.status_badge(a.status, "asset") }}</td>
+      <td>{{ a.org.name }}</td>
+      <td>{{ a.location.name }}</td>
+      <td>{{ a.owner.username if a.owner else "—" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ m.pagination(page, request) }}
+{% else %}
+<p>No assets match these filters.</p>
+{% endif %}

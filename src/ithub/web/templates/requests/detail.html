@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Request #{{ ticket.id }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>#{{ ticket.id }} {{ ticket.title }}</h1>
+    <p class="muted">{{ request_type_label(ticket.request_type) }} request from {{ ticket.requester.username }} · {{ ticket.created_at|dt }}</p>
+  </div>
+  {{ m.status_badge(ticket.status, "request") }}
+</div>
+
+{% if errors.get("status") or errors.get("assignee_id") %}
+<p class="error" role="alert">{{ errors.get("status") or errors.get("assignee_id") }}</p>
+{% endif %}
+
+<div class="grid">
+  <article>
+    <header><strong>Details</strong></header>
+    <dl class="details">
+      <dt>Asset</dt>
+      <dd>{% if ticket.asset %}<a href="/assets/{{ ticket.asset.id }}">{{ ticket.asset.asset_tag }}</a>{% else %}—{% endif %}</dd>
+      {% if ticket.target_org or ticket.target_location %}
+      <dt>Move to org</dt><dd>{{ ticket.target_org.name if ticket.target_org else "—" }}</dd>
+      <dt>Move to location</dt><dd>{{ ticket.target_location.name if ticket.target_location else "—" }}</dd>
+      {% endif %}
+      <dt>Assignee</dt><dd>{{ ticket.assignee.username if ticket.assignee else "Unassigned" }}</dd>
+      <dt>Last updated</dt><dd>{{ ticket.updated_at|dt }}</dd>
+      {% if ticket.resolved_at %}<dt>Closed</dt><dd>{{ ticket.resolved_at|dt }}</dd>{% endif %}
+    </dl>
+    {% if ticket.description %}
+    <hr>
+    <div class="preserve">{{ ticket.description }}</div>
+    {% endif %}
+  </article>
+
+  {% if transitions or (can(P.REQUEST_MANAGE) and not RequestStatus(ticket.status).is_terminal) %}
+  <article>
+    <header><strong>Actions</strong></header>
+    {% if transitions %}
+    <div class="actions">
+      {% for t in transitions %}
+      <form method="post" action="/requests/{{ ticket.id }}/status">
+        {{ m.csrf() }}
+        <input type="hidden" name="status" value="{{ t.value }}">
+        {% set action_labels = {"in_progress": "Start work", "open": "Move back to open", "fulfilled": "Mark fulfilled", "rejected": "Reject", "cancelled": "Cancel request"} %}
+        <button type="submit" class="{{ 'secondary' if t.value in ('open', 'rejected', 'cancelled') else '' }} small">{{ action_labels[t.value] }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if can(P.REQUEST_MANAGE) and not RequestStatus(ticket.status).is_terminal %}
+    <form method="post" action="/requests/{{ ticket.id }}/assign">
+      {{ m.csrf() }}
+      <label for="assignee_id">Assign to
+        <select id="assignee_id" name="assignee_id">
+          <option value="">Unassigned</option>
+          {% for t in technicians %}<option value="{{ t.id }}" {% if ticket.assignee_id == t.id %}selected{% endif %}>{{ t.username }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="secondary small">Update assignee</button>
+    </form>
+    {% endif %}
+  </article>
+  {% endif %}
+</div>
+
+{% with body="", errors=errors %}{% include "requests/_comments.html" %}{% endwith %}
+
+<section aria-labelledby="history-heading">
+  <h2 id="history-heading">History</h2>
+  {{ m.history(history, labels) }}
+</section>
+{% endblock %}

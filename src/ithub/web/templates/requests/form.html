@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}New request{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>New request</h1>
+  <a href="/requests">Cancel</a>
+</div>
+
+{% if errors %}<p class="error" role="alert">Please fix the highlighted fields.</p>{% endif %}
+
+<form method="post" action="/requests/new">
+  {{ m.csrf() }}
+  <div class="grid">
+    <label for="request_type">What do you need? <span class="required" aria-hidden="true">*</span>
+      <select id="request_type" name="request_type" required {{ m.invalid(errors, "request_type") }}>
+        {% for t in types %}<option value="{{ t.value }}" {% if values.get("request_type") == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+      </select>
+      {{ m.error(errors, "request_type") }}
+    </label>
+    <label for="asset_tag">Asset tag
+      <input id="asset_tag" name="asset_tag" list="my-assets" value="{{ values.get('asset_tag', '') }}" maxlength="64" autocomplete="off" {{ m.invalid(errors, "asset_id") }}>
+      <datalist id="my-assets">
+        {% for a in my_assets %}<option value="{{ a.asset_tag }}">{{ a.name }}</option>{% endfor %}
+      </datalist>
+      <small>Required for repair, transfer and return requests.</small>
+      {% if errors.get("asset_id") %}<small id="asset_id-error" class="error">{{ errors["asset_id"] }}</small>{% endif %}
+    </label>
+  </div>
+
+  {{ m.input("title", "Summary", values, errors, required=true, maxlength=200, placeholder="e.g. Laptop screen flickers") }}
+  {{ m.textarea("description", "Details", values, errors, rows=5, maxlength=5000) }}
+
+  <fieldset>
+    <legend>Transfer target <small class="muted">(transfers only; pick an org, a location or both)</small></legend>
+    <div class="grid">
+      <label for="target_org_id">Move to org
+        <select id="target_org_id" name="target_org_id" {{ m.invalid(errors, "target_org_id") }}>
+          <option value="">—</option>
+          {% for o in orgs %}<option value="{{ o.id }}" {% if values.get("target_org_id", "")|string == o.id|string %}selected{% endif %}>{{ o.name }}</option>{% endfor %}
+        </select>
+        {{ m.error(errors, "target_org_id") }}
+      </label>
+      <label for="target_location_id">Move to location
+        <select id="target_location_id" name="target_location_id" {{ m.invalid(errors, "target_location_id") }}>
+          <option value="">—</option>
+          {% for l in locations %}<option value="{{ l.id }}" {% if values.get("target_location_id", "")|string == l.id|string %}selected{% endif %}>{{ l.name }}</option>{% endfor %}
+        </select>
+        {{ m.error(errors, "target_location_id") }}
+      </label>
+    </div>
+    {{ m.error(errors, "target") }}
+  </fieldset>
+
+  <button type="submit">Submit request</button>
+</form>
+{% endblock %}

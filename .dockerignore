@@ -1,0 +1,16 @@
+.git
+.gitignore
+.dockerignore
+venv
+tests
+**/__pycache__
+**/*.egg-info
+build
+dist
+*.db
+*.db-shm
+*.db-wal
+.env
+.coverage
+htmlcov
+AGENTS.md

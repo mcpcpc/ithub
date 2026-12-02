@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Metadata fields{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Metadata fields</h1>
+  <a href="/admin/fields/new" role="button">New field</a>
+</div>
+<p class="muted">Fields appear on every asset form. Retiring a field hides it from forms but keeps existing values in asset records and history.</p>
+{% if fields %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>Order</th><th>Label</th><th>Key</th><th>Type</th><th>Required</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for f in fields %}
+    <tr>
+      <td>{{ f.sort_order }}</td>
+      <td>{{ f.label }}</td>
+      <td><code>{{ f.key }}</code></td>
+      <td>{{ field_type_label(f.field_type) }}{% if f.choices %}<br><small class="muted">{{ f.choices|join(", ") }}</small>{% endif %}</td>
+      <td>{{ "Yes" if f.required else "No" }}</td>
+      <td>{{ m.active_badge(f.active) }}</td>
+      <td class="actions">
+        <a href="/admin/fields/{{ f.id }}/edit">Edit</a>
+        {{ m.toggle_active("/admin/fields/%d/active" % f.id, f.active, activate_label="Restore", deactivate_label="Retire") }}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>No fields yet. Common choices: MAC address, serial number, manufacturer, purchase date.</p>
+{% endif %}
+{% endblock %}

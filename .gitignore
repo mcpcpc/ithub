@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+venv/
+AGENTS.md
+build/
+dist/
+*.db
+*.db-shm
+*.db-wal
+.env
+.coverage
+htmlcov/

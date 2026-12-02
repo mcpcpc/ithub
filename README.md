@@ -1,0 +1,142 @@
+# ITHub
+
+IT asset management and request tracking for medium-to-large organizations.
+
+- **Assets**: a unique asset tag, assigned org, installation location, owner, status, and admin-defined metadata (MAC address, serial number, and so on). Edits use optimistic locking, so two technicians can't silently overwrite each other.
+- **Requests**: users raise new-asset, repair, transfer, return or other requests. IT staff assign them, work them (open → in progress → fulfilled / rejected) and discuss them in comments.
+- **RBAC**: administrator, manager (IT technician) and user roles. Regular users only see assets in their own org (or assigned to them) and only their own requests.
+- **Event-driven**: every change emits a domain event through a transactional outbox. Handlers build the audit log and send notifications.
+
+Stack: FastAPI, SQLAlchemy 2 + Alembic on SQLite, and server-rendered Jinja2 pages with [htmx](https://htmx.org) and [Pico CSS](https://picocss.com). Both front-end files are committed to the repo, so there is no Node toolchain.
+
+## Roles
+
+| Capability | User | Manager (IT technician) | Administrator |
+|---|:-:|:-:|:-:|
+| View assets | own org + assets they own | all | all |
+| Create / edit / retire assets, fill in metadata values | | ✓ | ✓ |
+| Maintain installation locations | | ✓ | ✓ |
+| Manage orgs | | | ✓ |
+| Define metadata fields | | | ✓ |
+| Submit requests; comment on / cancel their own | ✓ | ✓ | ✓ |
+| See all requests, assign them, change their status | | ✓ | ✓ |
+| Manage user accounts and roles | | | ✓ |
+| Browse the audit log | history of assets they can see | ✓ | ✓ |
+
+Records a user may not see return **404**, not 403, so their existence isn't revealed.
+
+## Run with Docker
+
+```bash
+echo "ITHUB_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
+docker compose up -d --build
+docker compose exec ithub ithub create-admin --username admin   # prompts for a password
+```
+
+Open http://localhost:8000 and sign in. Then, as the administrator:
+
+1. **Admin → Orgs**: create your orgs.
+2. **Admin → Metadata fields**: define fields such as *MAC address* (type MAC address) or *Serial number*.
+3. **Admin → Users**: create technicians (manager role) and users (user role, with an org).
+4. **Locations** (managers can do this too): add installation locations.
+
+The container applies database migrations on every start. Data lives in the `ithub-data` volume at `/data/ithub.db`.
+
+**Behind HTTPS** (recommended for production), terminate TLS at a reverse proxy and set `ITHUB_COOKIE_SECURE=true`.
+
+**Backups**: use SQLite's online backup, which is safe while the app runs:
+
+```bash
+docker compose exec ithub python -c "import sqlite3; s=sqlite3.connect('/data/ithub.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d)"
+docker compose cp ithub:/data/backup.db ./ithub-backup.db
+```
+
+## Configuration
+
+All settings are environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ITHUB_SECRET_KEY` | — (required to serve) | Signs session cookies. At least 16 characters; keep it secret. |
+| `ITHUB_DATABASE_URL` | `sqlite:///./ithub.db` (`sqlite:////data/ithub.db` in Docker) | SQLAlchemy database URL |
+| `ITHUB_COOKIE_SECURE` | `false` | Send the session cookie over HTTPS only |
+| `ITHUB_SESSION_MAX_AGE` | `28800` | Session lifetime in seconds (8 h) |
+| `ITHUB_DISPATCH_INTERVAL` | `1.0` | Seconds between outbox delivery runs |
+| `ITHUB_PAGE_SIZE` | `50` | Rows per page in lists |
+
+## Local development
+
+Requires Python 3.12+.
+
+```bash
+python -m venv venv
+source venv/bin/activate            # Windows PowerShell: .\venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+export ITHUB_SECRET_KEY=dev-only-secret-key-change-me
+ithub migrate                       # creates ./ithub.db
+ithub create-admin --username admin
+uvicorn ithub.main:create_app --factory --reload
+```
+
+Checks:
+
+```bash
+black --check .
+ruff check .
+python -m unittest discover
+python -m coverage run -m unittest discover && python -m coverage report
+```
+
+Tests use in-memory SQLite and fakes only: no network, no external services, no live database.
+
+### Schema changes
+
+Edit `src/ithub/db/models.py`, then generate and review a migration:
+
+```bash
+alembic revision --autogenerate -m "describe the change"
+```
+
+`tests/test_runtime.py` fails if the models and migrations drift apart.
+
+## Architecture
+
+```
+browser ──► web/routes ──► services ──► SQLite (entity rows + outbox_events, one transaction)
+             (HTML, CSRF,   (RBAC, policy,          │
+              auth deps)     domain rules)          ▼
+                                   OutboxDispatcher (background task, every 1 s)
+                                           │ publishes to EventBus
+                               ┌───────────┴────────────┐
+                        AuditLogHandler           NotificationHandler → Notifier
+                        (audit_log table)         (LogNotifier by default)
+```
+
+```
+src/ithub/
+  domain/       pure rules: roles & permissions, visibility policies, metadata validation,
+                request state machine, domain events (no I/O)
+  services/     one service per aggregate: checks permissions, applies rules, writes rows
+                and the outbox event in the same transaction
+  events/       EventBus protocol + in-process bus, transactional outbox + dispatcher, handlers
+  db/           engine (SQLite pragmas: WAL, foreign keys) and ORM models
+  auth/         Argon2 hashing, CSRF, FastAPI dependencies (current user, require_permission)
+  web/          routes, Jinja2 templates, static files
+  main.py       composition root (create_app)
+  cli.py        `ithub migrate`, `ithub create-admin`
+migrations/     Alembic migrations
+tests/          unittest suites; tests/fixtures/ has fakes and fake data
+```
+
+**Design notes**
+
+- **Why server-rendered pages + htmx?** It uses one language and one toolchain (Python, black, ruff, unittest), with no npm dependency churn and no separate SPA whose API contract can drift. RBAC is enforced in exactly one place, and every page is testable with FastAPI's `TestClient`. htmx adds live search and in-place comment posting without a build step.
+- **Events.** Events are recorded in the outbox inside the same transaction as the change, so none are lost if the process dies. Delivery is at-least-once: the audit handler is idempotent (keyed on the event id), and failed deliveries are retried up to 10 times with the error recorded on the outbox row. The `EventBus` and `Notifier` protocols allow swapping in a broker (Redis, RabbitMQ) or real notifications (email, Teams) without touching services.
+- **One worker.** SQLite allows one writer at a time and the dispatcher runs in-process, so the app runs a single uvicorn worker. Moving to PostgreSQL is mostly a `ITHUB_DATABASE_URL` change, but running multiple workers would also need the dispatcher to claim outbox rows.
+- **Metadata.** Custom field values are stored as JSON on the asset and validated against the active definitions. A field's key and type are fixed once created. Retiring a field hides it from forms but keeps existing values.
+- **Privacy.** Events, audit entries and logs carry ids and change sets only. Profile edits (name, email) are recorded as "changed" without values. Access logs are disabled in the container because they include client IPs and query strings. The default `LogNotifier` logs ids at INFO on the `ithub.events.handlers` logger.
+
+## Not included yet
+
+These are possible next steps: a JSON REST API with API tokens, CSV import/export, SSO (OIDC/LDAP: authentication sits behind `AuthService` and `PasswordHasher`), email/Teams notifiers, and login rate limiting.

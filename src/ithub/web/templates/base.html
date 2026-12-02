@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false}'>
+  <title>{% block title %}ITHub{% endblock %} · ITHub</title>
+  <link rel="stylesheet" href="/static/pico-2.1.1.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <header class="container">
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="/" class="brand"><strong>ITHub</strong></a></li>
+      </ul>
+      {% if current_user %}
+      <ul>
+        <li><a href="/assets">Assets</a></li>
+        <li><a href="/requests">Requests</a></li>
+        {% if can(P.LOCATION_MANAGE) %}<li><a href="/locations">Locations</a></li>{% endif %}
+        {% if can(P.ORG_MANAGE) or can(P.FIELD_MANAGE) or can(P.USER_MANAGE) or can(P.AUDIT_VIEW) %}
+        <li>
+          <details class="dropdown">
+            <summary>Admin</summary>
+            <ul dir="rtl">
+              {% if can(P.ORG_MANAGE) %}<li><a href="/admin/orgs">Orgs</a></li>{% endif %}
+              {% if can(P.FIELD_MANAGE) %}<li><a href="/admin/fields">Metadata fields</a></li>{% endif %}
+              {% if can(P.USER_MANAGE) %}<li><a href="/admin/users">Users</a></li>{% endif %}
+              {% if can(P.AUDIT_VIEW) %}<li><a href="/admin/audit">Audit log</a></li>{% endif %}
+            </ul>
+          </details>
+        </li>
+        {% endif %}
+        <li>
+          <details class="dropdown">
+            <summary>{{ current_user.username }}</summary>
+            <ul dir="rtl">
+              <li><span class="muted">{{ role_label(current_user.role) }}</span></li>
+              <li><a href="/account/password">Change password</a></li>
+              <li>
+                <form method="post" action="/logout" class="inline">
+                  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+                  <button type="submit" class="link-button">Sign out</button>
+                </form>
+              </li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="container">
+    {% for category, message in pop_flashes() %}
+    <p class="flash flash-{{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="container"><small class="muted">ITHub {{ app_version }}</small></footer>
+</body>
+</html>

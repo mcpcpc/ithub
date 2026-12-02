@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ "Edit location" if location else "Add location" }}{% endblock %}
+{% block content %}
+<article class="narrow">
+  <h1>{{ "Edit " ~ location.name if location else "Add location" }}</h1>
+  <form method="post" action="{{ '/locations/%d/edit' % location.id if location else '/locations/new' }}">
+    {{ m.csrf() }}
+    {{ m.input("name", "Name", values, errors, required=true, maxlength=120, placeholder="HQ — Floor 3 — Room 301") }}
+    {{ m.input("site", "Site", values, errors, maxlength=120) }}
+    {{ m.input("building", "Building", values, errors, maxlength=120) }}
+    {{ m.input("room", "Room", values, errors, maxlength=60) }}
+    <div class="actions">
+      <button type="submit">{{ "Save" if location else "Add location" }}</button>
+      <a href="/locations">Cancel</a>
+    </div>
+  </form>
+</article>
+{% endblock %}

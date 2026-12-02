@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ "Edit field" if field else "New field" }}{% endblock %}
+{% block content %}
+<article class="narrow">
+  <h1>{{ "Edit " ~ field.label if field else "New metadata field" }}</h1>
+  <form method="post" action="{{ '/admin/fields/%d/edit' % field.id if field else '/admin/fields/new' }}">
+    {{ m.csrf() }}
+    {{ m.input("label", "Label", values, errors, required=true, maxlength=120, placeholder="MAC address") }}
+    {% if field %}
+      <p><small>Key <code>{{ field.key }}</code> · Type {{ field_type_label(field.field_type) }} (fixed after creation)</small></p>
+    {% else %}
+      {{ m.input("key", "Key", values, errors, maxlength=64, placeholder="mac_address", hint="Optional. Derived from the label when blank; cannot be changed later.") }}
+      <label for="field_type">Type <span class="required" aria-hidden="true">*</span>
+        <select id="field_type" name="field_type" required {{ m.invalid(errors, "field_type") }}>
+          {% for t in types %}<option value="{{ t.value }}" {% if values.get("field_type") == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+        <small>Cannot be changed later.</small>
+        {{ m.error(errors, "field_type") }}
+      </label>
+    {% endif %}
+    {% if not field or field.field_type == FieldType.CHOICE %}
+    {{ m.textarea("choices", "Options", values, errors, rows=4, hint="Choice fields only: one option per line or comma-separated.") }}
+    {% endif %}
+    {{ m.checkbox("required", "Required on every asset", values, errors) }}
+    {{ m.input("sort_order", "Display order", values, errors, type="number", hint="Lower numbers appear first.") }}
+    <div class="actions">
+      <button type="submit">{{ "Save" if field else "Define field" }}</button>
+      <a href="/admin/fields">Cancel</a>
+    </div>
+  </form>
+</article>
+{% endblock %}

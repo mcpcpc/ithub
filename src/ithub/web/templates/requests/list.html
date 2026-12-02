@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Requests{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Requests</h1>
+  <a href="/requests/new" role="button">New request</a>
+</div>
+
+<form method="get" action="/requests" role="search">
+  <div class="grid">
+    {% if scopes|length > 1 %}
+    <label for="scope">Show
+      <select id="scope" name="scope">
+        {% set scope_labels = {"all": "All requests", "mine": "Raised by me", "assigned": "Assigned to me", "unassigned": "Unassigned"} %}
+        {% for s in scopes %}<option value="{{ s.value }}" {% if scope == s %}selected{% endif %}>{{ scope_labels[s.value] }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label for="status">Status
+      <select id="status" name="status">
+        <option value="" {% if status == "" %}selected{% endif %}>Still open</option>
+        <option value="any" {% if status == "any" %}selected{% endif %}>Any status</option>
+        {% for s in statuses %}<option value="{{ s.value }}" {% if status == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <div><button type="submit" class="secondary">Filter</button></div>
+  </div>
+</form>
+
+<p class="muted">{{ page.total }} request{{ "" if page.total == 1 else "s" }}</p>
+{% with rows=page.items, empty="No requests match these filters." %}{% include "requests/_table.html" %}{% endwith %}
+{{ m.pagination(page, request) }}
+{% endblock %}

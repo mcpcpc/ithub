@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Audit log</h1>
+</div>
+<form method="get" action="/admin/audit" role="search">
+  <div class="grid">
+    <label for="entity_type">Record type
+      <select id="entity_type" name="entity_type">
+        <option value="">Everything</option>
+        {% for t in entity_types %}<option value="{{ t }}" {% if entity_type == t %}selected{% endif %}>{{ t.replace("_", " ")|capitalize }}</option>{% endfor %}
+      </select>
+    </label>
+    <div><button type="submit" class="secondary">Filter</button></div>
+  </div>
+</form>
+<p class="muted">{{ page.total }} entr{{ "y" if page.total == 1 else "ies" }}</p>
+{% if page.items %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Record</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for e in page.items %}
+    <tr>
+      <td class="nowrap">{{ e.occurred_at|dt }}</td>
+      <td>{{ e.actor.username if e.actor else "system" }}</td>
+      <td>{{ e.event_type|humanize_event }}</td>
+      <td class="nowrap">
+        {% if e.entity_type == "asset" %}<a href="/assets/{{ e.entity_id }}">Asset {{ e.entity_id }}</a>
+        {% elif e.entity_type == "request" %}<a href="/requests/{{ e.entity_id }}">Request #{{ e.entity_id }}</a>
+        {% else %}{{ e.entity_type.replace("_", " ")|capitalize }} {{ e.entity_id }}{% endif %}
+      </td>
+      <td>{{ m.changes(e.changes, labels) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ m.pagination(page, request) }}
+{% else %}
+<p>No audit entries yet.</p>
+{% endif %}
+{% endblock %}

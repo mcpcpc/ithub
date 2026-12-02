@@ -1,0 +1,307 @@
+"""Asset records: search, create, update and history."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
+
+from ithub.db.models import Asset, AuditLogEntry, Location, Org, User
+from ithub.domain.assets import AssetStatus, normalize_asset_tag, validate_asset_tag
+from ithub.domain.events import AssetCreated, AssetUpdated
+from ithub.domain.metadata import (
+    MetadataValidationError,
+    merge_custom_fields,
+    validate_values,
+)
+from ithub.domain.policies import asset_scope, can_view_asset
+from ithub.domain.roles import Permission, Principal
+from ithub.events.outbox import record_event
+from ithub.services.audit import entity_history
+from ithub.services.common import (
+    ConflictError,
+    NotFoundError,
+    Page,
+    ValidationError,
+    clean,
+    diff,
+    paginate,
+    require,
+)
+from ithub.services.metadata_fields import MetadataFieldService
+
+CUSTOM_FIELD_PREFIX = "cf_"
+
+
+@dataclass(frozen=True)
+class AssetInput:
+    """Values submitted when creating or editing an asset."""
+
+    asset_tag: str
+    name: str
+    status: str
+    org_id: int | None
+    location_id: int | None
+    owner_id: int | None = None
+    custom_fields: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class AssetFilters:
+    """Search criteria for the asset list."""
+
+    q: str = ""
+    org_id: int | None = None
+    location_id: int | None = None
+    status: str | None = None
+    owner_id: int | None = None
+
+
+def _snapshot(asset: Asset) -> dict[str, Any]:
+    """Flatten an asset into comparable values for change tracking."""
+    values = {
+        "asset_tag": asset.asset_tag,
+        "name": asset.name,
+        "status": asset.status,
+        "org_id": asset.org_id,
+        "location_id": asset.location_id,
+        "owner_id": asset.owner_id,
+    }
+    for key, value in (asset.custom_fields or {}).items():
+        values[f"custom.{key}"] = value
+    return values
+
+
+class AssetService:
+    """All asset operations, enforcing RBAC and org-scoped visibility."""
+
+    def __init__(
+        self, session: Session, principal: Principal, *, page_size: int = 50
+    ) -> None:
+        self._session = session
+        self._principal = principal
+        self._page_size = page_size
+        self._fields = MetadataFieldService(session, principal)
+
+    # Queries --------------------------------------------------------------
+
+    def search(self, filters: AssetFilters, page: int = 1) -> Page[Asset]:
+        """Return one page of visible assets matching ``filters``, ordered by tag."""
+        require(self._principal, Permission.ASSET_VIEW)
+        query = self._visible(select(Asset)).order_by(Asset.asset_tag)
+        if term := filters.q.strip().lower():
+            values = func.json_each(Asset.custom_fields).table_valued("value")
+            in_custom = (
+                select(1)
+                .select_from(values)
+                .where(
+                    func.lower(cast(values.c.value, String)).contains(
+                        term, autoescape=True
+                    )
+                )
+                .exists()
+            )
+            query = query.where(
+                or_(
+                    func.lower(Asset.asset_tag).contains(term, autoescape=True),
+                    func.lower(Asset.name).contains(term, autoescape=True),
+                    in_custom,
+                )
+            )
+        if filters.org_id is not None:
+            query = query.where(Asset.org_id == filters.org_id)
+        if filters.location_id is not None:
+            query = query.where(Asset.location_id == filters.location_id)
+        if filters.status:
+            query = query.where(Asset.status == filters.status)
+        if filters.owner_id is not None:
+            query = query.where(Asset.owner_id == filters.owner_id)
+        return paginate(self._session, query, page, self._page_size)
+
+    def owned_by_me(self) -> list[Asset]:
+        """Return assets whose owner is the current principal."""
+        query = (
+            select(Asset)
+            .where(Asset.owner_id == self._principal.id)
+            .order_by(Asset.asset_tag)
+        )
+        return list(self._session.scalars(query))
+
+    def get(self, asset_id: int) -> Asset:
+        """Return a visible asset or raise NotFoundError (also when hidden by scope)."""
+        require(self._principal, Permission.ASSET_VIEW)
+        asset = self._session.get(Asset, asset_id)
+        if asset is None or not can_view_asset(
+            self._principal, org_id=asset.org_id, owner_id=asset.owner_id
+        ):
+            raise NotFoundError("Asset not found.")
+        return asset
+
+    def get_by_tag(self, tag: str) -> Asset:
+        """Return a visible asset by its tag or raise NotFoundError."""
+        asset_id = self._session.scalar(
+            select(Asset.id).where(Asset.asset_tag == normalize_asset_tag(tag))
+        )
+        if asset_id is None:
+            raise NotFoundError("Asset not found.")
+        return self.get(asset_id)
+
+    def history(self, asset_id: int) -> list[AuditLogEntry]:
+        """Return the audit trail of a visible asset, newest first."""
+        self.get(asset_id)
+        return entity_history(self._session, "asset", asset_id)
+
+    # Commands -------------------------------------------------------------
+
+    def create(self, data: AssetInput) -> Asset:
+        """Create an asset after validating every field."""
+        require(self._principal, Permission.ASSET_WRITE)
+        values, custom = self._validate(data, current=None)
+        asset = Asset(**values, custom_fields=custom)
+        self._session.add(asset)
+        try:
+            self._session.flush()
+        except IntegrityError:
+            self._session.rollback()
+            raise ValidationError(
+                {"asset_tag": "Another asset already uses this tag."}
+            ) from None
+        record_event(
+            self._session,
+            AssetCreated(
+                entity_id=asset.id,
+                actor_id=self._principal.id,
+                changes=_snapshot(asset),
+            ),
+        )
+        self._session.commit()
+        return asset
+
+    def update(
+        self, asset_id: int, data: AssetInput, *, expected_version: int
+    ) -> Asset:
+        """Update an asset, rejecting the edit if someone else saved it first."""
+        require(self._principal, Permission.ASSET_WRITE)
+        asset = self.get(asset_id)
+        if asset.version != expected_version:
+            raise ConflictError(
+                "This asset was changed by someone else. Reload and try again."
+            )
+        values, custom = self._validate(data, current=asset)
+        before = _snapshot(asset)
+        for name, value in values.items():
+            setattr(asset, name, value)
+        asset.custom_fields = custom
+        changes = diff(before, _snapshot(asset))
+        if not changes:
+            return asset
+        record_event(
+            self._session,
+            AssetUpdated(
+                entity_id=asset.id, actor_id=self._principal.id, changes=changes
+            ),
+        )
+        try:
+            self._session.commit()
+        except StaleDataError:
+            self._session.rollback()
+            raise ConflictError(
+                "This asset was changed by someone else. Reload and try again."
+            ) from None
+        except IntegrityError:
+            self._session.rollback()
+            raise ValidationError(
+                {"asset_tag": "Another asset already uses this tag."}
+            ) from None
+        return asset
+
+    # Validation -----------------------------------------------------------
+
+    def _validate(
+        self, data: AssetInput, *, current: Asset | None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return validated core values and custom fields, or raise ValidationError."""
+        errors: dict[str, str] = {}
+        tag = normalize_asset_tag(data.asset_tag)
+        if tag_error := validate_asset_tag(tag):
+            errors["asset_tag"] = tag_error
+        else:
+            query = select(Asset.id).where(Asset.asset_tag == tag)
+            if current is not None:
+                query = query.where(Asset.id != current.id)
+            if self._session.scalar(query) is not None:
+                errors["asset_tag"] = "Another asset already uses this tag."
+        try:
+            status = AssetStatus(data.status)
+        except ValueError:
+            errors["status"] = "Pick a status."
+            status = None
+
+        self._check_reference(
+            errors, "org_id", Org, data.org_id, current, required=True
+        )
+        self._check_reference(
+            errors, "location_id", Location, data.location_id, current, required=True
+        )
+        self._check_reference(
+            errors, "owner_id", User, data.owner_id, current, required=False
+        )
+
+        definitions = self._fields.active_definitions()
+        custom: dict[str, Any] = {}
+        try:
+            validated = validate_values(definitions, data.custom_fields)
+        except MetadataValidationError as exc:
+            errors.update(
+                {f"{CUSTOM_FIELD_PREFIX}{k}": v for k, v in exc.errors.items()}
+            )
+        else:
+            existing = current.custom_fields if current is not None else {}
+            custom = merge_custom_fields(
+                existing or {}, validated, (d.key for d in definitions)
+            )
+
+        if errors:
+            raise ValidationError(errors)
+        values = {
+            "asset_tag": tag,
+            "name": clean(data.name, 200),
+            "status": status.value if status else "",
+            "org_id": data.org_id,
+            "location_id": data.location_id,
+            "owner_id": data.owner_id,
+        }
+        return values, custom
+
+    def _check_reference(
+        self,
+        errors: dict[str, str],
+        attribute: str,
+        model: type[Org] | type[Location] | type[User],
+        value: int | None,
+        current: Asset | None,
+        *,
+        required: bool,
+    ) -> None:
+        """Require an existing, active row; an unchanged inactive reference is kept."""
+        if value is None:
+            if required:
+                errors[attribute] = "This field is required."
+            return
+        row = self._session.get(model, value)
+        unchanged = current is not None and getattr(current, attribute) == value
+        if row is None or (not row.active and not unchanged):
+            errors[attribute] = "Pick an active option."
+
+    def _visible(self, query):
+        """Restrict ``query`` to assets the principal may see."""
+        scope = asset_scope(self._principal)
+        if scope.unrestricted:
+            return query
+        conditions = [Asset.owner_id == scope.owner_id]
+        if scope.org_id is not None:
+            conditions.append(Asset.org_id == scope.org_id)
+        return query.where(or_(*conditions))

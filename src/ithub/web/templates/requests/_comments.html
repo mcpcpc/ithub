@@ -1,0 +1,19 @@
+{# The comments section; re-rendered as a whole by HTMX after posting. #}
+{% import "_macros.html" as m with context %}
+<section id="comments" aria-labelledby="comments-heading">
+  <h2 id="comments-heading">Comments</h2>
+  {% for c in comments %}
+  <div class="comment">
+    <header><strong>{{ c.author.username }}</strong> · {{ c.created_at|dt }}</header>
+    <div class="preserve">{{ c.body }}</div>
+  </div>
+  {% else %}
+  <p class="muted">No comments yet.</p>
+  {% endfor %}
+  <form method="post" action="/requests/{{ ticket.id }}/comments"
+        hx-post="/requests/{{ ticket.id }}/comments" hx-target="#comments" hx-swap="outerHTML">
+    {{ m.csrf() }}
+    {{ m.textarea("body", "Add a comment", {"body": body or ""}, errors, rows=3, maxlength=5000) }}
+    <button type="submit" class="secondary">Post comment</button>
+  </form>
+</section>

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Installation locations{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Installation locations</h1>
+  <a href="/locations/new" role="button">Add location</a>
+</div>
+<p class="muted">Assets can only be installed at active locations. Deactivating a location keeps it on existing assets.</p>
+{% if locations %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>Name</th><th>Site</th><th>Building</th><th>Room</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for l in locations %}
+    <tr>
+      <td>{{ l.name }}</td><td>{{ l.site }}</td><td>{{ l.building }}</td><td>{{ l.room }}</td>
+      <td>{{ m.active_badge(l.active) }}</td>
+      <td class="actions">
+        <a href="/locations/{{ l.id }}/edit">Edit</a>
+        {{ m.toggle_active("/locations/%d/active" % l.id, l.active) }}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>No locations yet. Add the sites, buildings and rooms where assets are installed.</p>
+{% endif %}
+{% endblock %}

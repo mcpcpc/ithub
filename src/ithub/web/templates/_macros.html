@@ -1,0 +1,140 @@
+{# Shared form and display macros. Import with: {% import "_macros.html" as m with context %} #}
+
+{% macro csrf() -%}
+<input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+{%- endmacro %}
+
+{% macro error(errors, name) -%}
+{% if errors.get(name) %}<small id="{{ name }}-error" class="error">{{ errors[name] }}</small>{% endif %}
+{%- endmacro %}
+
+{% macro invalid(errors, name) -%}
+{% if errors.get(name) %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}
+{%- endmacro %}
+
+{% macro input(name, label, values, errors, type="text", required=false, maxlength=none, placeholder="", hint="", autocomplete="off", readonly=false) -%}
+<label for="{{ name }}">{{ label }}{% if required %} <span class="required" aria-hidden="true">*</span>{% endif %}
+  <input type="{{ type }}" id="{{ name }}" name="{{ name }}" value="{{ values.get(name, '') }}"
+    {%- if required %} required{% endif %}
+    {%- if maxlength %} maxlength="{{ maxlength }}"{% endif %}
+    {%- if placeholder %} placeholder="{{ placeholder }}"{% endif %}
+    {%- if readonly %} readonly{% endif %}
+    {%- if type == "number" %} step="any"{% endif %}
+    autocomplete="{{ autocomplete }}" {{ invalid(errors, name) }}>
+  {% if hint %}<small>{{ hint }}</small>{% endif %}
+  {{ error(errors, name) }}
+</label>
+{%- endmacro %}
+
+{% macro textarea(name, label, values, errors, rows=4, maxlength=none, hint="") -%}
+<label for="{{ name }}">{{ label }}
+  <textarea id="{{ name }}" name="{{ name }}" rows="{{ rows }}"
+    {%- if maxlength %} maxlength="{{ maxlength }}"{% endif %} {{ invalid(errors, name) }}>{{ values.get(name, '') }}</textarea>
+  {% if hint %}<small>{{ hint }}</small>{% endif %}
+  {{ error(errors, name) }}
+</label>
+{%- endmacro %}
+
+{# options: iterable of (value, label) pairs #}
+{% macro select(name, label, options, values, errors, required=false, blank=none) -%}
+<label for="{{ name }}">{{ label }}{% if required %} <span class="required" aria-hidden="true">*</span>{% endif %}
+  <select id="{{ name }}" name="{{ name }}" {% if required %}required{% endif %} {{ invalid(errors, name) }}>
+    {% if blank is not none %}<option value="">{{ blank }}</option>{% endif %}
+    {% for value, text in options %}
+    <option value="{{ value }}" {% if values.get(name, '')|string == value|string %}selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  {{ error(errors, name) }}
+</label>
+{%- endmacro %}
+
+{% macro checkbox(name, label, values, errors, hint="") -%}
+<label for="{{ name }}">
+  <input type="checkbox" role="switch" id="{{ name }}" name="{{ name }}"
+    {% if values.get(name, '') in ('on', 'true', '1', 'yes') %}checked{% endif %} {{ invalid(errors, name) }}>
+  {{ label }}
+  {% if hint %}<br><small>{{ hint }}</small>{% endif %}
+  {{ error(errors, name) }}
+</label>
+{%- endmacro %}
+
+{% macro toggle_active(action, active, activate_label="Reactivate", deactivate_label="Deactivate") -%}
+<form method="post" action="{{ action }}" class="inline">
+  {{ csrf() }}
+  {% if active %}
+  <button type="submit" class="outline secondary small">{{ deactivate_label }}</button>
+  {% else %}
+  <input type="hidden" name="active" value="on">
+  <button type="submit" class="outline small">{{ activate_label }}</button>
+  {% endif %}
+</form>
+{%- endmacro %}
+
+{% macro status_badge(value, kind) -%}
+<span class="badge badge-{{ value }}">{{ asset_status_label(value) if kind == "asset" else request_status_label(value) }}</span>
+{%- endmacro %}
+
+{% macro active_badge(active) -%}
+{% if active %}<span class="badge badge-active">Active</span>{% else %}<span class="badge badge-inactive">Inactive</span>{% endif %}
+{%- endmacro %}
+
+{% macro pagination(page, request) -%}
+{% if page.pages > 1 %}
+<nav aria-label="Pagination" class="pagination">
+  <ul>
+    <li>{% if page.has_prev %}<a href="{{ url_with(request, page=page.page - 1) }}">&larr; Previous</a>{% else %}<span class="muted">&larr; Previous</span>{% endif %}</li>
+    <li><span>Page {{ page.page }} of {{ page.pages }}</span></li>
+    <li>{% if page.has_next %}<a href="{{ url_with(request, page=page.page + 1) }}">Next &rarr;</a>{% else %}<span class="muted">Next &rarr;</span>{% endif %}</li>
+  </ul>
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{# labels only maps id-valued keys (org_id, owner_id, ...); other values may be lists or booleans #}
+{% macro change_value(key, value, labels) -%}
+{% if value is none or value == "" or value == [] %}<em class="muted">empty</em>
+{%- elif key in labels %}{{ labels[key].get(value, value) }}
+{%- elif value is sameas true %}yes
+{%- elif value is sameas false %}no
+{%- elif value is iterable and value is not string %}{{ value|join(", ") }}
+{%- else %}{{ value }}{% endif %}
+{%- endmacro %}
+
+{% macro changes(entry_changes, labels) -%}
+<ul class="changes">
+  {% for key, value in entry_changes|dictsort %}
+  <li>
+    <code>{{ key }}</code>
+    {% if value is mapping and "from" in value %}
+      {{ change_value(key, value["from"], labels) }} &rarr; {{ change_value(key, value["to"], labels) }}
+    {% elif value is mapping and value.get("changed") %}
+      changed
+    {% else %}
+      {{ change_value(key, value, labels) }}
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro history(entries, labels) -%}
+{% if entries %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for entry in entries %}
+    <tr>
+      <td class="nowrap">{{ entry.occurred_at|dt }}</td>
+      <td>{{ entry.actor.username if entry.actor else "system" }}</td>
+      <td>{{ entry.event_type|humanize_event }}</td>
+      <td>{{ changes(entry.changes, labels) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">No history yet. Changes appear here within a few seconds.</p>
+{% endif %}
+{%- endmacro %}
