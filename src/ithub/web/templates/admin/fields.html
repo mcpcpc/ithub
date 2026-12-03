@@ -15,13 +15,14 @@
     <thead><tr><th scope="col">Label</th><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
       {% for f in fields %}
-      <tr>
-        <td class="title-cell"><a href="/admin/fields/{{ f.id }}/edit">{{ f.label }}</a> {% if not f.active %}<span class="chip">Retired</span>{% endif %}
+      <tr class="card-grid">
+        <td class="title-cell c-lead"><a href="/admin/fields/{{ f.id }}/edit">{{ f.label }}</a> {% if not f.active %}<span class="chip">Retired</span>{% endif %}
           {% if f.choices %}<span class="cell-sub">{{ f.choices|join(", ") }}</span>{% endif %}</td>
-        <td class="minor" data-label="Key"><span class="tag">{{ f.key }}</span></td>
-        <td class="minor" data-label="Type">{{ field_type_label(f.field_type) }}</td>
-        <td class="minor" data-label="Required">{{ "Yes" if f.required else "No" }}</td>
-        <td class="actions-cell">
+        <td class="hide-sm-cell"><span class="tag">{{ f.key }}</span></td>
+        <td class="hide-sm-cell">{{ field_type_label(f.field_type) }}</td>
+        <td class="hide-sm-cell">{{ "Yes" if f.required else "No" }}</td>
+        <td class="only-sm c-line2"><span class="tag">{{ f.key }}</span> · {{ field_type_label(f.field_type) }} · {{ "Required" if f.required else "Optional" }}</td>
+        <td class="actions-cell c-trail">
           {% if f.active %}
             {{ m.action_form("/admin/fields/%d/active" % f.id, "Retire", "btn btn-ghost btn-sm", confirm="Retire " ~ f.label ~ "? It leaves the asset form. Values already saved stay in each asset's record.") }}
           {% else %}
