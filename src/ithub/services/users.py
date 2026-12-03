@@ -1,5 +1,7 @@
 """User account management and authentication."""
 
+from __future__ import annotations
+
 import functools
 import re
 import secrets

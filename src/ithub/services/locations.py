@@ -1,5 +1,7 @@
 """Installation location list maintenance (managers and administrators)."""
 
+from __future__ import annotations
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
