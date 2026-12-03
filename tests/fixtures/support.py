@@ -83,11 +83,19 @@ def add_org(
 
 
 def add_location(
-    session: Session, name: str = "HQ Room 101", active: bool = True
+    session: Session,
+    name: str = "HQ Room 101",
+    active: bool = True,
+    org: Org | None = None,
 ) -> Location:
-    """Insert a location."""
+    """Insert a location; without ``org`` it is shared by every org."""
     location = Location(
-        name=name, site="HQ", building="Main", room="101", active=active
+        name=name,
+        site="HQ",
+        building="Main",
+        room="101",
+        active=active,
+        org_id=org.id if org else None,
     )
     session.add(location)
     session.commit()
@@ -171,14 +179,17 @@ def add_asset(
 
 
 class World:
-    """A small standard dataset: two orgs, one location and one user per role."""
+    """A small standard dataset: two orgs, one shared location, one user per role.
+
+    The manager belongs to Org A.
+    """
 
     def __init__(self, session: Session) -> None:
         self.org_a = add_org(session, "Org A", "ORGA")
         self.org_b = add_org(session, "Org B", "ORGB")
         self.location = add_location(session)
         self.admin = add_user(session, "admin1", Role.ADMIN)
-        self.manager = add_user(session, "tech1", Role.MANAGER)
+        self.manager = add_user(session, "tech1", Role.MANAGER, self.org_a)
         self.user_a = add_user(session, "user1", Role.USER, self.org_a)
         self.user_b = add_user(session, "user2", Role.USER, self.org_b)
 

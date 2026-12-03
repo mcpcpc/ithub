@@ -39,7 +39,7 @@
           {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name)) %}{% endfor %}
           {{ m.select("target_org_id", "Move to org", org_options, values, errors, blank="Keep current org") }}
           {% set loc_options = [] %}{% for l in locations %}{% set _ = loc_options.append((l.id, l.name)) %}{% endfor %}
-          {{ m.select("target_location_id", "Move to location", loc_options, values, errors, blank="Keep current location") }}
+          {{ m.select("target_location_id", "Move to location", loc_options, values, errors, blank="Keep current location", attrs={"hx-get": "/requests/location-options", "hx-trigger": "change from:#target_org_id", "hx-include": "#target_org_id, #target_location_id", "hx-swap": "innerHTML"}) }}
         </div>
         {% if errors.get("target") %}<span class="error-text" id="target">{{ m.icon("triangle-alert", "icon icon-sm") }}{{ errors["target"] }}</span>{% endif %}
       </fieldset>

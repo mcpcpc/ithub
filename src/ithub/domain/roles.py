@@ -31,6 +31,7 @@ class Permission(StrEnum):
     ASSET_VIEW_ALL = "asset:view_all"
     ASSET_WRITE = "asset:write"
     LOCATION_MANAGE = "location:manage"
+    LOCATION_MANAGE_ALL = "location:manage_all"
     ORG_MANAGE = "org:manage"
     FIELD_MANAGE = "field:manage"
     REQUEST_SUBMIT = "request:submit"
@@ -50,6 +51,7 @@ _MANAGER_PERMISSIONS = _USER_PERMISSIONS | {
 }
 
 _ADMIN_PERMISSIONS = _MANAGER_PERMISSIONS | {
+    Permission.LOCATION_MANAGE_ALL,
     Permission.ORG_MANAGE,
     Permission.FIELD_MANAGE,
     Permission.USER_MANAGE,

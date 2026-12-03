@@ -3,7 +3,15 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, MetaData, String, Text
+from sqlalchemy import (
+    JSON,
+    ForeignKey,
+    Index,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ithub.timeutil import utcnow
@@ -37,17 +45,28 @@ class Org(Base):
 
 
 class Location(Base):
-    """A pre-configured installation location maintained by IT staff."""
+    """A pre-configured installation location maintained by IT staff.
+
+    A location with an ``org_id`` belongs to that org; one without is shared by
+    every org.
+    """
 
     __tablename__ = "locations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("orgs.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
     site: Mapped[str] = mapped_column(String(120), default="")
     building: Mapped[str] = mapped_column(String(120), default="")
     room: Mapped[str] = mapped_column(String(60), default="")
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    org: Mapped[Org | None] = relationship(lazy="joined")
+
+    __table_args__ = (
+        UniqueConstraint("org_id", "name", name="uq_locations_org_id_name"),
+    )
 
 
 class User(Base):

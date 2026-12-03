@@ -4,11 +4,23 @@
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/locations">Locations</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ location.name if location else "New" }}</span></nav>
 <div class="narrow">
   <div class="page-header"><h1>{{ "Edit location" if location else "Add location" }}</h1></div>
-  {{ m.error_summary(errors, {"name": "Name", "site": "Site", "building": "Building", "room": "Room"}) }}
+  {{ m.error_summary(errors, {"name": "Name", "org_id": "Org", "site": "Site", "building": "Building", "room": "Room"}) }}
   <form method="post" action="{{ '/locations/%d/edit' % location.id if location else '/locations/new' }}" class="panel" novalidate>
     {{ m.csrf() }}
     <div class="form-section">
       {{ m.input("name", "Name", values, errors, required=true, maxlength=120, placeholder="HQ · 3F · Room 301", hint="What technicians see when they pick a location.", autofocus=not location) }}
+      {% if can_share %}
+        {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name ~ ("" if o.active else " (inactive)"))) %}{% endfor %}
+        {{ m.select("org_id", "Org", org_options, values, errors, blank="Shared by every org", hint="Asset forms offer an org's own locations plus the shared ones.") }}
+      {% elif orgs %}
+        <div class="field">
+          <span class="field-label">Org</span>
+          <p>{{ orgs[0].name }}</p>
+          <input type="hidden" name="org_id" value="{{ orgs[0].id }}">
+          <span class="hint">You add and edit locations for your own org. Administrators maintain shared ones.</span>
+          {% if errors.get("org_id") %}<span class="error-text" id="org_id-error">{{ m.icon("triangle-alert", "icon icon-sm") }}{{ errors["org_id"] }}</span>{% endif %}
+        </div>
+      {% endif %}
       <div class="form-grid">
         {{ m.input("site", "Site", values, errors, maxlength=120, placeholder="Headquarters") }}
         {{ m.input("building", "Building", values, errors, maxlength=120, placeholder="Main") }}

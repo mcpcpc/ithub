@@ -54,10 +54,10 @@
 {%- endmacro %}
 
 {# options: iterable of (value, label) pairs #}
-{% macro select(name, label, options, values, errors, required=false, blank=none, hint="", saved=None, cls="") -%}
+{% macro select(name, label, options, values, errors, required=false, blank=none, hint="", saved=None, cls="", attrs={}) -%}
 <div class="field {{ cls }}">
   <label for="{{ name }}">{{ label }}{% if required %}<span class="req" aria-hidden="true">*</span>{% endif %}</label>
-  <select id="{{ name }}" name="{{ name }}"{% if required %} required{% endif %}{{ describedby(name, errors, hint) }}>
+  <select id="{{ name }}" name="{{ name }}"{% if required %} required{% endif %}{{ describedby(name, errors, hint) }}{{ attrs|xmlattr }}>
     {% if blank is not none %}<option value="">{{ blank }}</option>{% endif %}
     {% for value, text in options %}
     <option value="{{ value }}"{% if values.get(name, '')|string == value|string %} selected{% endif %}>{{ text }}</option>

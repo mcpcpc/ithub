@@ -43,6 +43,7 @@ from tests.fixtures.support import (
     add_field,
     add_location,
     add_org,
+    add_user,
 )
 
 
@@ -112,11 +113,17 @@ class OrgServiceTests(ServiceTestCase):
 class LocationServiceTests(ServiceTestCase):
     def test_manager_maintains_locations(self):
         service = LocationService(self.session, self.p(self.world.manager))
+        org_a = self.world.org_a.id
         location = service.create(
-            name="Branch Office", site="Branch", building="B", room="2"
+            name="Branch Office", site="Branch", building="B", room="2", org_id=org_a
         )
         service.update(
-            location.id, name="Branch Office", site="Branch", building="B", room="3"
+            location.id,
+            name="Branch Office",
+            site="Branch",
+            building="B",
+            room="3",
+            org_id=org_a,
         )
         service.set_active(location.id, False)
         self.assertNotIn(location, service.list())
@@ -126,14 +133,114 @@ class LocationServiceTests(ServiceTestCase):
 
     def test_duplicate_and_blank_names(self):
         service = LocationService(self.session, self.p(self.world.manager))
+        org_a = self.world.org_a.id
         with self.assertRaises(ValidationError):
-            service.create(name="HQ Room 101")
+            service.create(name="hq room 101", org_id=org_a)  # clashes with shared
         with self.assertRaises(ValidationError):
-            service.create(name="  ")
+            service.create(name="  ", org_id=org_a)
 
     def test_users_cannot_manage_locations(self):
         with self.assertRaises(PermissionDeniedError):
             LocationService(self.session, self.p(self.world.user_a)).create(name="X")
+
+    def test_managers_only_change_their_own_org(self):
+        manager = LocationService(self.session, self.p(self.world.manager))
+        shared = self.world.location
+        other = add_location(self.session, "B Lab", org=self.world.org_b)
+        org_a, org_b = self.world.org_a.id, self.world.org_b.id
+        denied = [
+            lambda: manager.create(name="Shared X"),
+            lambda: manager.create(name="B X", org_id=org_b),
+            lambda: manager.update(shared.id, name="Renamed", org_id=None),
+            lambda: manager.update(shared.id, name="Taken over", org_id=org_a),
+            lambda: manager.update(other.id, name="B Lab", org_id=org_b),
+            lambda: manager.set_active(shared.id, False),
+            lambda: manager.set_active(other.id, False),
+            lambda: manager.get_editable(other.id),
+        ]
+        for attempt in denied:
+            with (
+                self.subTest(attempt=attempt),
+                self.assertRaises(PermissionDeniedError),
+            ):
+                attempt()
+        mine = manager.create(name="A Lab", org_id=org_a)
+        with self.assertRaises(PermissionDeniedError):
+            manager.update(mine.id, name="A Lab", org_id=None)  # can't make it shared
+        self.assertTrue(manager.can_add())
+        self.assertEqual([o.id for o in manager.assignable_orgs()], [org_a])
+
+    def test_manager_without_org_cannot_add(self):
+        orgless = add_user(self.session, "tech2", Role.MANAGER)
+        service = LocationService(self.session, self.p(orgless))
+        self.assertFalse(service.can_add())
+        self.assertEqual(service.assignable_orgs(), [])
+        self.assertEqual([loc.name for loc in service.maintained()], ["HQ Room 101"])
+        with self.assertRaises(PermissionDeniedError):
+            service.create(name="Nowhere")
+
+    def test_lists_by_org(self):
+        add_location(self.session, "A Lab", org=self.world.org_a)
+        add_location(self.session, "B Lab", org=self.world.org_b)
+        add_location(self.session, "A Old", active=False, org=self.world.org_a)
+        manager = LocationService(self.session, self.p(self.world.manager))
+        admin = LocationService(self.session, self.p(self.world.admin))
+
+        def names(rows):
+            return [row.name for row in rows]
+
+        self.assertEqual(
+            names(manager.for_org(self.world.org_a.id)), ["A Lab", "HQ Room 101"]
+        )
+        self.assertEqual(
+            names(manager.for_org(self.world.org_a.id, include_inactive=True)),
+            ["A Lab", "A Old", "HQ Room 101"],
+        )
+        self.assertEqual(len(manager.for_org(None)), 3)
+        self.assertEqual(names(manager.maintained()), ["A Lab", "A Old", "HQ Room 101"])
+        self.assertEqual(len(admin.maintained()), 4)
+        self.assertEqual(len(admin.assignable_orgs()), 2)
+
+    def test_options_keep_a_fitting_current_location(self):
+        old = add_location(self.session, "A Old", active=False, org=self.world.org_a)
+        service = LocationService(self.session, self.p(self.world.manager))
+        org_a, org_b = self.world.org_a.id, self.world.org_b.id
+        self.assertNotIn(old, service.options(org_a))
+        self.assertIn(old, service.options(org_a, keep=old.id))
+        self.assertNotIn(old, service.options(org_b, keep=old.id))
+        self.assertIn(old, service.options(None, keep=old.id))
+        self.assertEqual(len(service.options(org_a, keep=999)), 1)
+
+    def test_names_are_unique_per_org_and_against_shared(self):
+        admin = LocationService(self.session, self.p(self.world.admin))
+        org_a, org_b = self.world.org_a.id, self.world.org_b.id
+        admin.create(name="Server Room", org_id=org_a)
+        admin.create(name="server room", org_id=org_b)  # another org: fine
+        with self.assertRaises(ValidationError) as caught:
+            admin.create(name="SERVER ROOM", org_id=org_a)
+        self.assertIn("name", caught.exception.errors)
+        with self.assertRaises(ValidationError):
+            admin.create(name="Server Room")  # shared would repeat in A and B
+
+    def test_admin_shares_and_moves_locations(self):
+        admin = LocationService(self.session, self.p(self.world.admin))
+        org_a, org_b = self.world.org_a.id, self.world.org_b.id
+        location = admin.create(name="Annex", org_id=org_a)
+        add_asset(self.session, "A-9", self.world.org_a, location)
+        with self.assertRaises(ValidationError) as caught:
+            admin.update(location.id, name="Annex", org_id=org_b)
+        self.assertIn("1 asset from other orgs", caught.exception.errors["org_id"])
+        shared = admin.update(location.id, name="Annex", org_id=None)
+        self.assertIsNone(shared.org_id)
+        moved = admin.update(location.id, name="Annex", org_id=org_a)
+        self.assertEqual(moved.org_id, org_a)
+
+    def test_inactive_or_unknown_org_is_rejected(self):
+        admin = LocationService(self.session, self.p(self.world.admin))
+        closed = add_org(self.session, "Closed", "CLSD", active=False)
+        for org_id in (closed.id, 999):
+            with self.subTest(org_id=org_id), self.assertRaises(ValidationError):
+                admin.create(name="Somewhere", org_id=org_id)
 
 
 class MetadataFieldServiceTests(ServiceTestCase):
@@ -452,13 +559,31 @@ class AssetServiceTests(ServiceTestCase):
     def test_unchanged_inactive_reference_is_kept(self):
         service = self.service()
         asset = service.create(self.data())
-        LocationService(self.session, self.p(self.world.manager)).set_active(
+        LocationService(self.session, self.p(self.world.admin)).set_active(
             self.world.location.id, False
         )
         updated = service.update(
             asset.id, self.data(name="Still here"), expected_version=1
         )
         self.assertEqual(updated.location_id, self.world.location.id)
+
+    def test_location_must_fit_the_assets_org(self):
+        service = self.service()
+        b_only = add_location(self.session, "B Lab", org=self.world.org_b)
+        with self.assertRaises(ValidationError) as caught:
+            service.create(self.data(location_id=b_only.id))
+        self.assertIn("location_id", caught.exception.errors)
+        asset = service.create(
+            self.data(
+                asset_tag="B-1", org_id=self.world.org_b.id, location_id=b_only.id
+            )
+        )
+        with self.assertRaises(ValidationError):  # org moved, location left behind
+            service.update(
+                asset.id,
+                self.data(asset_tag="B-1", location_id=b_only.id),
+                expected_version=1,
+            )
 
     def test_scoped_visibility_and_search(self):
         staff = self.service()
@@ -552,6 +677,22 @@ class RequestServiceTests(ServiceTestCase):
         }
         values.update(overrides)
         return self.service(user or self.world.user_a).submit(RequestInput(**values))
+
+    def test_transfer_location_must_fit_the_destination_org(self):
+        b_only = add_location(self.session, "B Lab", org=self.world.org_b)
+        with self.assertRaises(ValidationError) as caught:
+            self.submit(request_type="transfer", target_location_id=b_only.id)
+        self.assertIn("target_location_id", caught.exception.errors)
+        moved = self.submit(
+            request_type="transfer",
+            target_org_id=self.world.org_b.id,
+            target_location_id=b_only.id,
+        )
+        self.assertEqual(moved.target_location_id, b_only.id)
+        shared = self.submit(
+            request_type="transfer", target_location_id=self.world.location.id
+        )
+        self.assertEqual(shared.target_location_id, self.world.location.id)
 
     def test_full_lifecycle(self):
         request = self.submit()
