@@ -1,8 +1,8 @@
-"""Initial schema: orgs, locations, users, fields, assets, requests, outbox, audit.
+"""Initial schema: orgs, locations, users, sessions, fields, assets, requests, events.
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-12-02 22:01:40.205151
+Create Date: 2026-12-02 23:53:32.015158
 """
 
 from collections.abc import Sequence
@@ -156,6 +156,24 @@ def upgrade() -> None:
         )
 
     op.create_table(
+        "user_sessions",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["user_id"], ["users.id"], name=op.f("fk_user_sessions_user_id_users")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_user_sessions")),
+        sa.UniqueConstraint("token_hash", name=op.f("uq_user_sessions_token_hash")),
+    )
+    with op.batch_alter_table("user_sessions", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_user_sessions_user_id"), ["user_id"], unique=False
+        )
+
+    op.create_table(
         "asset_requests",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("request_type", sa.String(length=16), nullable=False),
@@ -247,6 +265,10 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_asset_requests_asset_id"))
 
     op.drop_table("asset_requests")
+    with op.batch_alter_table("user_sessions", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_user_sessions_user_id"))
+
+    op.drop_table("user_sessions")
     with op.batch_alter_table("audit_log", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_audit_log_occurred_at"))
         batch_op.drop_index("ix_audit_log_entity")

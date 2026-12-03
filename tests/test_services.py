@@ -305,7 +305,6 @@ class AuthServiceTests(ServiceTestCase):
         self.session.commit()
         auth = AuthService(self.session, FakeHasher())
         self.assertIsNone(auth.authenticate("user1", DEFAULT_PASSWORD))
-        self.assertIsNone(auth.load_active_user(self.world.user_a.id))
 
     def test_outdated_hash_is_upgraded(self):
         hasher = FakeHasher()
@@ -657,7 +656,8 @@ class RequestServiceTests(ServiceTestCase):
             1,
         )
         self.assertEqual(
-            manager.queue_counts(), {"open": 1, "in_progress": 0, "unassigned": 0}
+            manager.queue_counts(),
+            {"unassigned": 0, "assigned": 1, "all": 1, "in_progress": 0},
         )
         self.assertEqual(len(manager.for_asset(self.asset_a.id)), 1)
         self.assertEqual(

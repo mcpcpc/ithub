@@ -6,6 +6,8 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from sqlalchemy.exc import OperationalError
+
 from ithub import __version__
 from ithub.auth.passwords import Argon2Hasher
 from ithub.config import Settings
@@ -38,7 +40,7 @@ def run_migrations(
 
 def _read_password(prompt: Callable[[str], str], from_stdin: bool) -> str:
     if from_stdin:
-        return sys.stdin.readline().rstrip("\n")
+        return sys.stdin.readline().rstrip("\r\n")
     first = prompt("Password: ")
     if prompt("Confirm password: ") != first:
         raise ValueError("Passwords do not match.")
@@ -64,6 +66,12 @@ def _create_admin(args: argparse.Namespace, settings: Settings) -> int:
     except ValidationError as exc:
         for field, message in exc.errors.items():
             print(f"{field}: {message}", file=sys.stderr)
+        return 1
+    except OperationalError:
+        print(
+            "The database is not set up yet. Run `ithub migrate` first.",
+            file=sys.stderr,
+        )
         return 1
     finally:
         engine.dispose()

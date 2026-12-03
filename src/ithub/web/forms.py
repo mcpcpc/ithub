@@ -1,10 +1,16 @@
-"""Small helpers for reading HTML form submissions."""
+"""Small helpers for reading HTML form submissions and query strings."""
 
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Path, Request
 
 from ithub.domain.metadata import parse_choices
+
+# SQLite stores integers as signed 64-bit; anything larger is never a valid id.
+MAX_ID = 2**63 - 1
+MAX_PAGE = 100_000
+
+RecordId = Annotated[int, Path(ge=1, le=MAX_ID)]
 
 
 async def read_form(request: Request) -> dict[str, str]:
@@ -17,13 +23,32 @@ FormData = Annotated[dict[str, str], Depends(read_form)]
 
 
 def optional_int(value: str | None) -> int | None:
-    """Parse an optional integer from a form or query value; blanks become None."""
-    if value is None or not value.strip():
+    """Parse an optional positive id from a form or query value.
+
+    Blanks, non-numbers and values outside the database's integer range all
+    become None, so a crafted number can never reach the database.
+    """
+    if value is None:
         return None
-    try:
-        return int(value)
-    except ValueError:
+    text = value.strip()
+    if not text or not text.isascii() or not text.isdigit() or len(text) > 19:
         return None
+    number = int(text)
+    return number if 1 <= number <= MAX_ID else None
+
+
+def int_field(
+    errors: dict[str, str], form: dict[str, str], name: str, default: int = 0
+) -> int:
+    """Parse a whole number form field, recording an error for anything else."""
+    text = form.get(name, "").strip()
+    if not text:
+        return default
+    sign, digits = (-1, text[1:]) if text.startswith("-") else (1, text)
+    if not digits.isascii() or not digits.isdigit() or len(digits) > 9:
+        errors[name] = "Enter a whole number."
+        return default
+    return sign * int(digits)
 
 
 def checkbox(form: dict[str, str], name: str) -> bool:
@@ -32,9 +57,9 @@ def checkbox(form: dict[str, str], name: str) -> bool:
 
 
 def page_number(value: str | None) -> int:
-    """Parse a 1-based page number, defaulting to 1."""
+    """Parse a 1-based page number, defaulting to 1 and capped to a sane maximum."""
     number = optional_int(value)
-    return number if number and number > 0 else 1
+    return min(number, MAX_PAGE) if number else 1
 
 
 def choices_from(form: dict[str, str], name: str = "choices") -> tuple[str, ...]:

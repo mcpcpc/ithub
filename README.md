@@ -7,7 +7,9 @@ IT asset management and request tracking for medium-to-large organizations.
 - **RBAC**: administrator, manager (IT technician) and user roles. Regular users only see assets in their own org (or assigned to them) and only their own requests.
 - **Event-driven**: every change emits a domain event through a transactional outbox. Handlers build the audit log and send notifications.
 
-Stack: FastAPI, SQLAlchemy 2 + Alembic on SQLite, and server-rendered Jinja2 pages with [htmx](https://htmx.org) and [Pico CSS](https://picocss.com). Both front-end files are committed to the repo, so there is no Node toolchain.
+Stack: FastAPI, SQLAlchemy 2 + Alembic on SQLite, and server-rendered Jinja2 pages with [htmx](https://htmx.org), one hand-written stylesheet, self-hosted [Inter](https://rsms.me/inter/) and [Lucide](https://lucide.dev) icons. Every front-end file is committed to the repo (licences beside them in `static/`), so there is no Node toolchain.
+
+Technicians land on the request queue (oldest first, one-click "Take it"). The header search on every page opens an asset directly from an exact tag, serial or MAC, or a request from `#12`; press `/` to focus it.
 
 ## Roles
 
@@ -133,9 +135,11 @@ tests/          unittest suites; tests/fixtures/ has fakes and fake data
 
 - **Why server-rendered pages + htmx?** It uses one language and one toolchain (Python, black, ruff, unittest), with no npm dependency churn and no separate SPA whose API contract can drift. RBAC is enforced in exactly one place, and every page is testable with FastAPI's `TestClient`. htmx adds live search and in-place comment posting without a build step.
 - **Events.** Events are recorded in the outbox inside the same transaction as the change, so none are lost if the process dies. Delivery is at-least-once: the audit handler is idempotent (keyed on the event id), and failed deliveries are retried up to 10 times with the error recorded on the outbox row. The `EventBus` and `Notifier` protocols allow swapping in a broker (Redis, RabbitMQ) or real notifications (email, Teams) without touching services.
-- **One worker.** SQLite allows one writer at a time and the dispatcher runs in-process, so the app runs a single uvicorn worker. Moving to PostgreSQL is mostly a `ITHUB_DATABASE_URL` change, but running multiple workers would also need the dispatcher to claim outbox rows.
+- **One worker.** SQLite allows one writer at a time and the dispatcher runs in-process, so the app runs a single uvicorn worker. Moving to PostgreSQL would need more than a new `ITHUB_DATABASE_URL`: asset search uses SQLite's `json_each` and a Unicode `casefold()` function the app registers on each connection, and running multiple workers would need the dispatcher to claim outbox rows.
+- **Sessions.** The signed cookie holds only an opaque token; sessions live in the `user_sessions` table. Signing out, a password change or reset, and deactivation revoke them on the server, so a copied cookie stops working at once.
+- **Concurrency.** Asset edits use a version number, and request status and assignment changes only apply if the request is still in the state the user saw, so two technicians can't both close the same request. A conflicting asset edit comes back with the user's changes kept and the saved values shown beside them.
 - **Metadata.** Custom field values are stored as JSON on the asset and validated against the active definitions. A field's key and type are fixed once created. Retiring a field hides it from forms but keeps existing values.
-- **Privacy.** Events, audit entries and logs carry ids and change sets only. Profile edits (name, email) are recorded as "changed" without values. Access logs are disabled in the container because they include client IPs and query strings. The default `LogNotifier` logs ids at INFO on the `ithub.events.handlers` logger.
+- **Privacy.** Events, audit entries and logs carry ids and change sets only. Profile edits (name, email) are recorded as "changed" without values. Access logs are disabled in the container because they include client IPs and query strings. The default `LogNotifier` logs ids at INFO on the `ithub.events.handlers` logger, which the app sends to stderr. SQL errors never include bound parameters.
 
 ## Not included yet
 

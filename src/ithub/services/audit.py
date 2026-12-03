@@ -6,7 +6,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ithub.db.models import AuditLogEntry, Location, Org, User
+from ithub.db.models import (
+    Asset,
+    AssetRequest,
+    AuditLogEntry,
+    Location,
+    MetadataField,
+    Org,
+    User,
+)
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import Page, paginate, require
 
@@ -36,6 +44,16 @@ _REFERENCE_KEYS = {
     "target_location_id": (Location, "name"),
     "owner_id": (User, "username"),
     "assignee_id": (User, "username"),
+    "asset_id": (Asset, "asset_tag"),
+}
+
+_ENTITY_LABELS = {
+    "asset": (Asset, "asset_tag"),
+    "request": (AssetRequest, "title"),
+    "org": (Org, "name"),
+    "location": (Location, "name"),
+    "metadata_field": (MetadataField, "label"),
+    "user": (User, "username"),
 }
 
 
@@ -66,6 +84,25 @@ def reference_labels(
             select(model.id, getattr(model, attribute)).where(model.id.in_(ids))
         ).all()
         labels[key] = dict(rows)
+    return labels
+
+
+def entity_labels(
+    session: Session, entries: Iterable[AuditLogEntry]
+) -> dict[str, dict[int, str]]:
+    """Map each entry's record to a display name: ``{entity_type: {id: label}}``."""
+    wanted: dict[str, set[int]] = {}
+    for entry in entries:
+        wanted.setdefault(entry.entity_type, set()).add(entry.entity_id)
+    labels: dict[str, dict[int, str]] = {}
+    for entity_type, ids in wanted.items():
+        if entity_type not in _ENTITY_LABELS:
+            continue
+        model, attribute = _ENTITY_LABELS[entity_type]
+        rows = session.execute(
+            select(model.id, getattr(model, attribute)).where(model.id.in_(ids))
+        ).all()
+        labels[entity_type] = dict(rows)
     return labels
 
 

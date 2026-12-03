@@ -1,20 +1,30 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}Sign in{% endblock %}
 {% block content %}
-<article class="narrow">
-  <h1>Sign in</h1>
-  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  <form method="post" action="/login">
-    {{ m.csrf() }}
-    <input type="hidden" name="next" value="{{ next }}">
-    <label for="username">Username
-      <input id="username" name="username" value="{{ username or '' }}" autocomplete="username" required autofocus>
-    </label>
-    <label for="password">Password
-      <input id="password" type="password" name="password" autocomplete="current-password" required>
-    </label>
-    <button type="submit">Sign in</button>
-  </form>
-</article>
+<div class="auth-shell">
+  <div class="auth-card">
+    <div class="auth-brand"><span class="brand"><span class="brand-mark">{{ m.icon("layers") }}</span>ITHub</span></div>
+    <div class="panel">
+      <div class="panel-body auth-body">
+        <h1>Sign in</h1>
+        <p class="lede">IT assets and requests for your organisation.</p>
+        {% if error %}<div class="alert alert-error" role="alert">{{ m.icon("triangle-alert") }}<p>{{ error }}</p></div>{% endif %}
+        <form method="post" action="/login">
+          {{ m.csrf() }}
+          <input type="hidden" name="next" value="{{ next }}">
+          <div class="field">
+            <label for="username">Username</label>
+            <input id="username" type="text" name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" type="password" name="password" autocomplete="current-password" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+        </form>
+      </div>
+    </div>
+    <p class="auth-foot">Forgot your password? Ask an ITHub administrator to reset it.</p>
+  </div>
+</div>
 {% endblock %}

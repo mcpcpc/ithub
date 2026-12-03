@@ -2,40 +2,51 @@
 {% block title %}Assets{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Assets</h1>
-  {% if can(P.ASSET_WRITE) %}<a href="/assets/new" role="button">New asset</a>{% endif %}
+  <div>
+    <h1>Assets</h1>
+    <p class="lede">{{ "Every tracked asset." if can(P.ASSET_VIEW_ALL) else "Assets in your org and assets assigned to you." }}</p>
+  </div>
+  {% if can(P.ASSET_WRITE) %}<div class="page-actions"><a class="btn btn-primary" href="/assets/new">{{ m.icon("plus") }}New asset</a></div>{% endif %}
 </div>
 
-<form role="search" method="get" action="/assets"
+<form class="toolbar" role="search" method="get" action="/assets"
       hx-get="/assets" hx-target="#asset-results" hx-push-url="true"
-      hx-trigger="input delay:300ms, change, submit" hx-indicator="#asset-results">
-  <div class="grid">
-    <label for="q">Search
-      <input type="search" id="q" name="q" value="{{ filters.q }}" placeholder="Tag, name, serial, MAC…" autocomplete="off">
-    </label>
-    <label for="org_id">Org
-      <select id="org_id" name="org_id">
-        <option value="">All orgs</option>
-        {% for o in orgs %}<option value="{{ o.id }}" {% if filters.org_id == o.id %}selected{% endif %}>{{ o.name }}{% if not o.active %} (inactive){% endif %}</option>{% endfor %}
-      </select>
-    </label>
-    <label for="location_id">Location
-      <select id="location_id" name="location_id">
-        <option value="">All locations</option>
-        {% for l in locations %}<option value="{{ l.id }}" {% if filters.location_id == l.id %}selected{% endif %}>{{ l.name }}{% if not l.active %} (inactive){% endif %}</option>{% endfor %}
-      </select>
-    </label>
-    <label for="status">Status
-      <select id="status" name="status">
-        <option value="">Any status</option>
-        {% for s in statuses %}<option value="{{ s.value }}" {% if filters.status == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
-      </select>
-    </label>
+      hx-trigger="input delay:250ms, change, submit">
+  <div class="field search-field">
+    <label for="q" class="visually-hidden">Search assets</label>
+    {{ m.icon("search") }}
+    <input type="search" id="q" name="q" value="{{ filters.q }}" placeholder="Tag, name, serial or MAC" autocomplete="off">
   </div>
-  <noscript><button type="submit">Search</button></noscript>
+  <button type="button" class="btn filters-toggle" data-filters-toggle aria-expanded="false" aria-controls="asset-filters">{{ m.icon("sliders-horizontal") }}Filters</button>
+  <div class="filters" id="asset-filters">
+    <div class="field">
+      <label for="status" class="visually-hidden">Status</label>
+      <select id="status" name="status"{% if filters.status %} data-active{% endif %}>
+        <option value="">Any status</option>
+        {% for s in statuses %}<option value="{{ s.value }}"{% if filters.status == s.value %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="location_id" class="visually-hidden">Location</label>
+      <select id="location_id" name="location_id"{% if filters.location_id %} data-active{% endif %}>
+        <option value="">Any location</option>
+        {% for l in locations %}<option value="{{ l.id }}"{% if filters.location_id == l.id %} selected{% endif %}>{{ l.name }}{% if not l.active %} (inactive){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    {% if orgs %}
+    <div class="field">
+      <label for="org_id" class="visually-hidden">Org</label>
+      <select id="org_id" name="org_id"{% if filters.org_id %} data-active{% endif %}>
+        <option value="">Any org</option>
+        {% for o in orgs %}<option value="{{ o.id }}"{% if filters.org_id == o.id %} selected{% endif %}>{{ o.name }}{% if not o.active %} (inactive){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+  </div>
+  <noscript><button type="submit" class="btn">Search</button></noscript>
 </form>
 
-<div id="asset-results" aria-live="polite">
-  {% include "assets/_table.html" %}
+<div id="asset-results">
+  {% include "assets/_results.html" %}
 </div>
 {% endblock %}

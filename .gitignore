@@ -10,3 +10,6 @@ dist/
 .env
 .coverage
 htmlcov/
+PRODUCT.md
+DESIGN.md
+.impeccable/

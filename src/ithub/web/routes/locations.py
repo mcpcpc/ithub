@@ -10,7 +10,7 @@ from ithub.auth.dependencies import DbSession, require_permission
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import ValidationError
 from ithub.services.locations import LocationService
-from ithub.web.forms import FormData, checkbox
+from ithub.web.forms import FormData, RecordId, checkbox
 from ithub.web.templating import flash, render
 
 router = APIRouter(prefix="/locations", dependencies=[Depends(csrf_protect)])
@@ -56,7 +56,7 @@ def create_location(
 
 @router.get("/{location_id}/edit")
 def edit_location_page(
-    request: Request, location_id: int, db: DbSession, principal: LocationManager
+    request: Request, location_id: RecordId, db: DbSession, principal: LocationManager
 ) -> Response:
     """Show the edit form for a location."""
     location = LocationService(db, principal).get(location_id)
@@ -68,7 +68,7 @@ def edit_location_page(
 @router.post("/{location_id}/edit")
 def update_location(
     request: Request,
-    location_id: int,
+    location_id: RecordId,
     db: DbSession,
     principal: LocationManager,
     form: FormData,
@@ -91,7 +91,7 @@ def update_location(
 @router.post("/{location_id}/active")
 def set_location_active(
     request: Request,
-    location_id: int,
+    location_id: RecordId,
     db: DbSession,
     principal: LocationManager,
     form: FormData,

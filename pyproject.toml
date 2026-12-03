@@ -39,7 +39,7 @@ version = {attr = "ithub.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-ithub = ["web/templates/**/*.html", "web/static/*"]
+ithub = ["web/templates/**/*.html", "web/static/*", "web/static/fonts/*"]
 
 [tool.black]
 target-version = ["py312"]

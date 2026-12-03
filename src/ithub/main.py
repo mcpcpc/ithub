@@ -8,8 +8,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
-from fastapi.responses import Response
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -38,21 +37,28 @@ from ithub.web.routes import (
     health,
     locations,
     requests,
+    search,
 )
+from ithub.web.security import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from ithub.web.templating import STATIC_DIR
 
 logger = logging.getLogger(__name__)
 
-SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data:; "
-        "frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "same-origin",
-}
+
+def configure_app_logging() -> None:
+    """Send ``ithub.*`` INFO logs (notifications, dispatch) to stderr once.
+
+    Uvicorn only configures its own loggers, so without this the default
+    LogNotifier's messages would be dropped.
+    """
+    app_logger = logging.getLogger("ithub")
+    if app_logger.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s %(message)s"))
+    app_logger.addHandler(handler)
+    app_logger.setLevel(logging.INFO)
+    app_logger.propagate = False
 
 
 async def run_dispatcher(
@@ -87,6 +93,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        configure_app_logging()
         stop = asyncio.Event()
         task = None
         if settings.dispatcher_enabled:
@@ -116,13 +123,7 @@ def create_app(
     app.state.dispatcher = dispatcher
     app.state.hasher = hasher or Argon2Hasher()
 
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next) -> Response:
-        response = await call_next(request)
-        for name, value in SECURITY_HEADERS.items():
-            response.headers.setdefault(name, value)
-        return response
-
+    # Added last = outermost: the size limit runs first, headers wrap everything.
     app.add_middleware(
         SessionMiddleware,
         secret_key=secret_key,
@@ -131,10 +132,13 @@ def create_app(
         same_site="lax",
         https_only=settings.cookie_secure,
     )
+    app.add_middleware(SecurityHeadersMiddleware, https_only=settings.cookie_secure)
+    app.add_middleware(BodySizeLimitMiddleware)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     for module in (
         health,
         auth,
+        search,
         dashboard,
         assets,
         requests,

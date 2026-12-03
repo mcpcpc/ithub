@@ -1,6 +1,5 @@
 """Password hashing behind a small interface so the algorithm can be swapped."""
 
-import hashlib
 from typing import Protocol
 
 from argon2 import PasswordHasher as _Argon2
@@ -43,8 +42,3 @@ class Argon2Hasher:
             return self._hasher.check_needs_rehash(password_hash)
         except InvalidHashError:
             return True
-
-
-def session_fingerprint(password_hash: str) -> str:
-    """Derive a short session value that changes whenever the password changes."""
-    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]

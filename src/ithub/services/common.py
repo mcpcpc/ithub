@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from ithub.domain.roles import Permission, Principal
 
@@ -65,26 +66,82 @@ class Page[T]:
         """Return True when there is a next page."""
         return self.page < self.pages
 
+    @property
+    def first_index(self) -> int:
+        """Return the 1-based position of the first item on this page (0 if empty)."""
+        return (self.page - 1) * self.per_page + 1 if self.items else 0
+
+    @property
+    def last_index(self) -> int:
+        """Return the 1-based position of the last item on this page."""
+        return (self.page - 1) * self.per_page + len(self.items)
+
 
 def paginate(
     session: Session, query: Select[Any], page: int, per_page: int
 ) -> Page[Any]:
-    """Run ``query`` for one page and count the total matching rows."""
-    page = max(1, page)
-    total = session.scalar(
-        select(func.count()).select_from(query.order_by(None).subquery())
+    """Run ``query`` for one page, clamping ``page`` into the valid range."""
+    total = (
+        session.scalar(
+            select(func.count()).select_from(query.order_by(None).subquery())
+        )
+        or 0
     )
+    pages = max(1, math.ceil(total / per_page))
+    page = min(max(1, page), pages)
     items = (
         session.scalars(query.limit(per_page).offset((page - 1) * per_page))
         .unique()
         .all()
     )
-    return Page(items=items, total=total or 0, page=page, per_page=per_page)
+    return Page(items=items, total=total, page=page, per_page=per_page)
 
 
-def clean(value: str | None, max_length: int) -> str:
-    """Trim whitespace and enforce a maximum length on free-text input."""
-    return (value or "").strip()[:max_length]
+def clean(value: str | None) -> str:
+    """Trim surrounding whitespace from free-text input."""
+    return (value or "").strip()
+
+
+def text_field(
+    errors: dict[str, str],
+    field: str,
+    raw: str | None,
+    *,
+    max_length: int,
+    required: bool = False,
+    required_message: str = "This field is required.",
+) -> str:
+    """Trim ``raw`` and record a required or too-long error; never truncates."""
+    value = clean(raw)
+    if required and not value:
+        errors[field] = required_message
+    elif len(value) > max_length:
+        errors[field] = f"Keep this under {max_length} characters."
+    return value
+
+
+def is_taken(
+    session: Session,
+    column: InstrumentedAttribute,
+    value: str,
+    *,
+    exclude_id: int | None = None,
+) -> bool:
+    """Return True when another row already uses ``value``, ignoring case."""
+    model = column.class_
+    query = select(model.id).where(func.casefold(column) == value.casefold())
+    if exclude_id is not None:
+        query = query.where(model.id != exclude_id)
+    return session.scalar(query.limit(1)) is not None
+
+
+def flush_or_invalid(session: Session, errors: Mapping[str, str]) -> None:
+    """Flush; a unique-constraint race becomes a ValidationError, not a 500."""
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        raise ValidationError(errors) from None
 
 
 def diff(

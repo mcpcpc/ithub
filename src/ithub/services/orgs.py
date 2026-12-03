@@ -1,5 +1,7 @@
 """Org management (administrators only)."""
 
+import re
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,7 +9,18 @@ from ithub.db.models import Org
 from ithub.domain.events import OrgCreated, OrgUpdated
 from ithub.domain.roles import Permission, Principal
 from ithub.events.outbox import record_event
-from ithub.services.common import NotFoundError, ValidationError, clean, diff, require
+from ithub.services.common import (
+    NotFoundError,
+    ValidationError,
+    diff,
+    flush_or_invalid,
+    is_taken,
+    require,
+    text_field,
+)
+
+_CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]*$")
+_TAKEN = {"name": "Another org already uses this name."}
 
 
 class OrgService:
@@ -32,13 +45,12 @@ class OrgService:
         return org
 
     def create(self, *, name: str, code: str) -> Org:
-        """Create an org with a unique name and code."""
+        """Create an org with a unique name and code (case-insensitive)."""
         require(self._principal, Permission.ORG_MANAGE)
-        name, code = clean(name, 120), clean(code, 20).upper()
-        self._validate(name, code, org_id=None)
+        name, code = self._validate(name, code, org_id=None)
         org = Org(name=name, code=code)
         self._session.add(org)
-        self._session.flush()
+        flush_or_invalid(self._session, _TAKEN)
         record_event(
             self._session,
             OrgCreated(
@@ -54,13 +66,13 @@ class OrgService:
         """Rename or recode an org."""
         require(self._principal, Permission.ORG_MANAGE)
         org = self.get(org_id)
-        name, code = clean(name, 120), clean(code, 20).upper()
-        self._validate(name, code, org_id=org.id)
+        name, code = self._validate(name, code, org_id=org.id)
         changes = diff(
             {"name": org.name, "code": org.code}, {"name": name, "code": code}
         )
         if changes:
             org.name, org.code = name, code
+            flush_or_invalid(self._session, _TAKEN)
             record_event(
                 self._session,
                 OrgUpdated(
@@ -86,21 +98,35 @@ class OrgService:
             self._session.commit()
         return org
 
-    def _validate(self, name: str, code: str, *, org_id: int | None) -> None:
-        errors = {}
-        if not name:
-            errors["name"] = "Name is required."
-        elif self._taken(Org.name, name, org_id):
-            errors["name"] = "Another org already uses this name."
-        if not code:
-            errors["code"] = "Code is required."
-        elif self._taken(Org.code, code, org_id):
-            errors["code"] = "Another org already uses this code."
+    def _validate(self, name: str, code: str, *, org_id: int | None) -> tuple[str, str]:
+        errors: dict[str, str] = {}
+        name = text_field(
+            errors,
+            "name",
+            name,
+            max_length=120,
+            required=True,
+            required_message="Name is required.",
+        )
+        code = text_field(
+            errors,
+            "code",
+            code,
+            max_length=20,
+            required=True,
+            required_message="Code is required.",
+        ).upper()
+        if "name" not in errors and is_taken(
+            self._session, Org.name, name, exclude_id=org_id
+        ):
+            errors["name"] = _TAKEN["name"]
+        if "code" not in errors:
+            if not _CODE_PATTERN.match(code):
+                errors["code"] = (
+                    "Use letters, digits, dashes or underscores, no spaces."
+                )
+            elif is_taken(self._session, Org.code, code, exclude_id=org_id):
+                errors["code"] = "Another org already uses this code."
         if errors:
             raise ValidationError(errors)
-
-    def _taken(self, column, value: str, org_id: int | None) -> bool:
-        query = select(Org.id).where(column == value)
-        if org_id is not None:
-            query = query.where(Org.id != org_id)
-        return self._session.scalar(query) is not None
+        return name, code

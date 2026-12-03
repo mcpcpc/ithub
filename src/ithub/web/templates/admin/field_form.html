@@ -1,33 +1,39 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}{{ "Edit field" if field else "New field" }}{% endblock %}
 {% block content %}
-<article class="narrow">
-  <h1>{{ "Edit " ~ field.label if field else "New metadata field" }}</h1>
-  <form method="post" action="{{ '/admin/fields/%d/edit' % field.id if field else '/admin/fields/new' }}">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/admin/fields">Metadata fields</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ field.label if field else "New" }}</span></nav>
+<div class="narrow">
+  <div class="page-header"><h1>{{ "Edit field" if field else "New field" }}</h1></div>
+  {{ m.error_summary(errors, {"label": "Label", "key": "Key", "field_type": "Type", "choices": "Options", "sort_order": "Display order"}) }}
+  <form method="post" action="{{ '/admin/fields/%d/edit' % field.id if field else '/admin/fields/new' }}" class="panel" novalidate>
     {{ m.csrf() }}
-    {{ m.input("label", "Label", values, errors, required=true, maxlength=120, placeholder="MAC address") }}
-    {% if field %}
-      <p><small>Key <code>{{ field.key }}</code> · Type {{ field_type_label(field.field_type) }} (fixed after creation)</small></p>
-    {% else %}
-      {{ m.input("key", "Key", values, errors, maxlength=64, placeholder="mac_address", hint="Optional. Derived from the label when blank; cannot be changed later.") }}
-      <label for="field_type">Type <span class="required" aria-hidden="true">*</span>
-        <select id="field_type" name="field_type" required {{ m.invalid(errors, "field_type") }}>
-          {% for t in types %}<option value="{{ t.value }}" {% if values.get("field_type") == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
-        </select>
-        <small>Cannot be changed later.</small>
-        {{ m.error(errors, "field_type") }}
-      </label>
-    {% endif %}
-    {% if not field or field.field_type == FieldType.CHOICE %}
-    {{ m.textarea("choices", "Options", values, errors, rows=4, hint="Choice fields only: one option per line or comma-separated.") }}
-    {% endif %}
-    {{ m.checkbox("required", "Required on every asset", values, errors) }}
-    {{ m.input("sort_order", "Display order", values, errors, type="number", hint="Lower numbers appear first.") }}
-    <div class="actions">
-      <button type="submit">{{ "Save" if field else "Define field" }}</button>
-      <a href="/admin/fields">Cancel</a>
+    <div class="form-section">
+      {{ m.input("label", "Label", values, errors, required=true, maxlength=120, placeholder="MAC address", autofocus=not field) }}
+      {% if field %}
+        <dl class="props">
+          <dt>Key</dt><dd><span class="tag">{{ field.key }}</span></dd>
+          <dt>Type</dt><dd>{{ field_type_label(field.field_type) }}</dd>
+        </dl>
+        <p class="hint">Key and type are fixed once a field exists, so saved values stay valid.</p>
+      {% else %}
+        <div class="form-grid">
+          {% set type_options = [] %}{% for t in types %}{% set _ = type_options.append((t.value, t.label)) %}{% endfor %}
+          {{ m.select("field_type", "Type", type_options, values, errors, required=true, hint="Can't be changed later.") }}
+          {{ m.input("key", "Key", values, errors, maxlength=64, placeholder="mac_address", hint="Optional; made from the label if blank.") }}
+        </div>
+      {% endif %}
+    </div>
+    <div class="form-section">
+      {% if not field or field.field_type == FieldType.CHOICE %}
+        {{ m.textarea("choices", "Options", values, errors, rows=4, hint="Choice fields only. One option per line, or separated by commas.") }}
+      {% endif %}
+      {{ m.checkbox("required", "Required on every asset", values, errors, hint="New and edited assets must have a value.") }}
+      {{ m.input("sort_order", "Display order", values, errors, inputmode="numeric", hint="Lower numbers come first on the asset form.") }}
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/admin/fields">Cancel</a>
+      <button type="submit" class="btn btn-primary">{{ "Save" if field else "Create field" }}</button>
     </div>
   </form>
-</article>
+</div>
 {% endblock %}

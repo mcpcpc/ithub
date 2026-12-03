@@ -1,6 +1,5 @@
 """Jinja2 environment, shared template context and flash messages."""
 
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,9 +13,11 @@ from ithub import __version__
 from ithub.auth.csrf import CSRF_FORM_FIELD, csrf_token
 from ithub.domain.assets import AssetStatus
 from ithub.domain.metadata import FieldType
+from ithub.domain.policies import can_view_asset
 from ithub.domain.requests import RequestStatus, RequestType
 from ithub.domain.roles import Permission, Role
 from ithub.services.users import principal_for
+from ithub.timeutil import utcnow
 
 WEB_DIR = Path(__file__).parent
 TEMPLATES_DIR = WEB_DIR / "templates"
@@ -45,9 +46,26 @@ def _base_context(request: Request) -> dict[str, Any]:
     def pop_flashes() -> list[list[str]]:
         return request.session.pop(FLASH_SESSION_KEY, [])
 
+    def asset_visible(asset: Any) -> bool:
+        """Whether a link to ``asset`` would open for the viewer (no dead links)."""
+        return (
+            principal is not None
+            and asset is not None
+            and can_view_asset(principal, org_id=asset.org_id, owner_id=asset.owner_id)
+        )
+
+    def nav_current(*prefixes: str) -> bool:
+        path = request.url.path
+        return any(
+            path == prefix or (prefix != "/" and path.startswith(prefix + "/"))
+            for prefix in prefixes
+        )
+
     return {
         "current_user": user,
         "can": can,
+        "asset_visible": asset_visible,
+        "nav_current": nav_current,
         "csrf_token": csrf_token(request.session),
         "csrf_field": CSRF_FORM_FIELD,
         "pop_flashes": pop_flashes,
@@ -65,16 +83,55 @@ def _label(enum_class: type, value: str | None) -> str:
         return value
 
 
-def _format_dt(value: datetime | None) -> str:
-    return value.strftime("%Y-%m-%d %H:%M UTC") if value else ""
+def format_dt(value: datetime | None) -> str:
+    """Absolute timestamp, e.g. ``2 Dec 2026, 14:05 UTC``."""
+    if not value:
+        return ""
+    return f"{value.day} {value:%b %Y, %H:%M} UTC"
 
 
-def _humanize_event(event_type: str) -> str:
-    """Turn ``AssetUpdated`` into ``Asset updated``."""
-    words = re.findall(r"[A-Z][a-z]*", event_type)
-    return (
-        " ".join([words[0], *(w.lower() for w in words[1:])]) if words else event_type
-    )
+def format_date(value: datetime | None) -> str:
+    """Date only, e.g. ``2 Dec 2026``."""
+    return f"{value.day} {value:%b %Y}" if value else ""
+
+
+def relative_age(value: datetime | None, now: datetime | None = None) -> str:
+    """Compact age for scanning lists: ``now``, ``12m``, ``5h``, ``3d``, ``6w``."""
+    if not value:
+        return ""
+    seconds = max(0, int(((now or utcnow()) - value).total_seconds()))
+    if seconds < 60:
+        return "now"
+    for unit, size in (("w", 604800), ("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{seconds // size}{unit}"
+    return "now"  # pragma: no cover - loop always returns
+
+
+def clock(value: datetime | None) -> str:
+    """Time of day for history rows, e.g. ``14:05``."""
+    return f"{value:%H:%M}" if value else ""
+
+
+def day_label(value: datetime, today: datetime | None = None) -> str:
+    """``Today``, ``Yesterday`` or a date, for grouping history (UTC days)."""
+    days = ((today or utcnow()).date() - value.date()).days
+    if days == 0:
+        return "Today"
+    if days == 1:
+        return "Yesterday"
+    return format_date(value)
+
+
+def groupby_day(items: Any) -> list[tuple[str, list[Any]]]:
+    """Group history items (newest first) under day headings, keeping order."""
+    groups: list[tuple[str, list[Any]]] = []
+    for item in items:
+        label = day_label(item.when)
+        if not groups or groups[-1][0] != label:
+            groups.append((label, []))
+        groups[-1][1].append(item)
+    return groups
 
 
 def _url_with(request: Request, **params: Any) -> str:
@@ -84,6 +141,14 @@ def _url_with(request: Request, **params: Any) -> str:
     return f"{request.url.path}?{urlencode(query)}"
 
 
+REQUEST_TYPE_ICONS = {
+    "new_asset": "package",
+    "repair": "wrench",
+    "transfer": "arrow-right-left",
+    "return": "undo-2",
+    "other": "circle-help",
+}
+
 templates = Jinja2Templates(directory=TEMPLATES_DIR, context_processors=[_base_context])
 templates.env.globals.update(
     P=Permission,
@@ -92,6 +157,7 @@ templates.env.globals.update(
     RequestType=RequestType,
     FieldType=FieldType,
     Role=Role,
+    REQUEST_TYPE_ICONS=REQUEST_TYPE_ICONS,
     asset_status_label=lambda v: _label(AssetStatus, v),
     request_status_label=lambda v: _label(RequestStatus, v),
     request_type_label=lambda v: _label(RequestType, v),
@@ -99,8 +165,17 @@ templates.env.globals.update(
     role_label=lambda v: _label(Role, v),
     url_with=_url_with,
 )
-templates.env.filters["dt"] = _format_dt
-templates.env.filters["humanize_event"] = _humanize_event
+templates.env.filters["dt"] = format_dt
+templates.env.filters["date"] = format_date
+templates.env.filters["ago"] = relative_age
+templates.env.filters["clock"] = clock
+templates.env.filters["groupby_day"] = groupby_day
+templates.env.filters["since"] = lambda v: (
+    "just now" if relative_age(v) == "now" else f"{relative_age(v)} ago"
+)
+templates.env.filters["iso"] = lambda v: (
+    v.isoformat(timespec="seconds") + "Z" if v else ""
+)
 
 
 def render(

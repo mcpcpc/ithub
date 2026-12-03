@@ -1,31 +1,36 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}Orgs{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Orgs</h1>
-  <a href="/admin/orgs/new" role="button">New org</a>
+  <div>
+    <h1>Orgs</h1>
+    <p class="lede">Every asset and every employee belongs to one org. Employees see only their org's assets.</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="/admin/orgs/new">{{ m.icon("plus") }}New org</a></div>
 </div>
-<p class="muted">Every asset and every regular user belongs to one org. Users only see assets in their org or assigned to them.</p>
 {% if orgs %}
-<div class="overflow-auto">
-<table class="striped">
-  <thead><tr><th>Name</th><th>Code</th><th>Status</th><th></th></tr></thead>
-  <tbody>
-  {% for o in orgs %}
-    <tr>
-      <td>{{ o.name }}</td><td><code>{{ o.code }}</code></td>
-      <td>{{ m.active_badge(o.active) }}</td>
-      <td class="actions">
-        <a href="/admin/orgs/{{ o.id }}/edit">Edit</a>
-        {{ m.toggle_active("/admin/orgs/%d/active" % o.id, o.active) }}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">Orgs</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for o in orgs %}
+      <tr>
+        <td class="title-cell"><a href="/admin/orgs/{{ o.id }}/edit">{{ o.name }}</a> {{ m.inactive(o.active) }}</td>
+        <td class="minor" data-label="Code"><span class="tag">{{ o.code }}</span></td>
+        <td class="actions-cell">
+          {% if o.active %}
+            {{ m.action_form("/admin/orgs/%d/active" % o.id, "Deactivate", "btn btn-ghost btn-sm", confirm="Deactivate " ~ o.name ~ "? No new assets or users can be added to it. Existing ones stay.") }}
+          {% else %}
+            {{ m.action_form("/admin/orgs/%d/active" % o.id, "Reactivate", "btn btn-sm", fields={"active": "on"}) }}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% else %}
-<p>No orgs yet. Create one before adding users or assets.</p>
+<div class="table-wrap">{{ m.empty("building-2", "No orgs yet", "Create orgs before adding employees or assets.", "/admin/orgs/new", "New org") }}</div>
 {% endif %}
 {% endblock %}

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ithub.db.models import (
@@ -34,10 +34,10 @@ from ithub.events.outbox import record_event
 from ithub.services.assets import AssetService
 from ithub.services.audit import entity_history
 from ithub.services.common import (
+    ConflictError,
     NotFoundError,
     Page,
     ValidationError,
-    clean,
     diff,
     paginate,
     require,
@@ -46,6 +46,8 @@ from ithub.timeutil import utcnow
 
 MAX_DESCRIPTION_LENGTH = 5000
 MAX_COMMENT_LENGTH = 5000
+ACTIVE_STATUSES = (RequestStatus.OPEN.value, RequestStatus.IN_PROGRESS.value)
+_CHANGED = "This request changed while you were looking at it. Review it and try again."
 
 
 class RequestScope(StrEnum):
@@ -71,11 +73,18 @@ class RequestInput:
 
 @dataclass(frozen=True)
 class RequestFilters:
-    """Search criteria for the request list."""
+    """Search criteria for request lists."""
 
     scope: RequestScope = RequestScope.MINE
     status: str | None = None
     open_only: bool = False
+    q: str = ""
+    oldest_first: bool = False
+
+
+def _normalize_newlines(text: str) -> str:
+    """Count a line break as one character, however the browser sent it."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class RequestService:
@@ -95,10 +104,12 @@ class RequestService:
     # Queries --------------------------------------------------------------
 
     def search(self, filters: RequestFilters, page: int = 1) -> Page[AssetRequest]:
-        """Return one page of visible requests, newest first."""
-        query = select(AssetRequest).order_by(
-            AssetRequest.created_at.desc(), AssetRequest.id.desc()
-        )
+        """Return one page of visible requests (newest first unless asked otherwise)."""
+        if filters.oldest_first:
+            order = (AssetRequest.created_at.asc(), AssetRequest.id.asc())
+        else:
+            order = (AssetRequest.created_at.desc(), AssetRequest.id.desc())
+        query = select(AssetRequest).order_by(*order)
         scope = filters.scope if self._is_manager else RequestScope.MINE
         if scope is RequestScope.MINE:
             query = query.where(AssetRequest.requester_id == self._principal.id)
@@ -109,9 +120,20 @@ class RequestService:
         if filters.status:
             query = query.where(AssetRequest.status == filters.status)
         elif filters.open_only:
-            query = query.where(
-                AssetRequest.status.in_([RequestStatus.OPEN, RequestStatus.IN_PROGRESS])
-            )
+            query = query.where(AssetRequest.status.in_(ACTIVE_STATUSES))
+        if term := filters.q.strip():
+            conditions = [
+                func.casefold(AssetRequest.title).contains(
+                    term.casefold(), autoescape=True
+                ),
+                func.casefold(AssetRequest.description).contains(
+                    term.casefold(), autoescape=True
+                ),
+            ]
+            number = term.lstrip("#")
+            if number.isascii() and number.isdigit() and len(number) < 18:
+                conditions.append(AssetRequest.id == int(number))
+            query = query.where(or_(*conditions))
         return paginate(self._session, query, page, self._page_size)
 
     def for_asset(self, asset_id: int) -> list[AssetRequest]:
@@ -126,26 +148,24 @@ class RequestService:
         return list(self._session.scalars(query))
 
     def queue_counts(self) -> dict[str, int]:
-        """Return open, in-progress and unassigned counts for the IT dashboard."""
+        """Return counts of still-open requests per queue tab (IT staff only)."""
         require(self._principal, Permission.REQUEST_MANAGE)
-        rows = self._session.execute(
-            select(AssetRequest.status, func.count()).group_by(AssetRequest.status)
-        ).all()
-        counts = {str(status): count for status, count in rows}
-        unassigned = self._session.scalar(
-            select(func.count())
-            .select_from(AssetRequest)
-            .where(
-                AssetRequest.assignee_id.is_(None),
-                AssetRequest.status.in_(
-                    [RequestStatus.OPEN, RequestStatus.IN_PROGRESS]
-                ),
+
+        def count(*conditions) -> int:
+            return (
+                self._session.scalar(
+                    select(func.count())
+                    .select_from(AssetRequest)
+                    .where(AssetRequest.status.in_(ACTIVE_STATUSES), *conditions)
+                )
+                or 0
             )
-        )
+
         return {
-            "open": counts.get(RequestStatus.OPEN, 0),
-            "in_progress": counts.get(RequestStatus.IN_PROGRESS, 0),
-            "unassigned": unassigned or 0,
+            "unassigned": count(AssetRequest.assignee_id.is_(None)),
+            "assigned": count(AssetRequest.assignee_id == self._principal.id),
+            "all": count(),
+            "in_progress": count(AssetRequest.status == RequestStatus.IN_PROGRESS),
         }
 
     def get(self, request_id: int) -> AssetRequest:
@@ -190,7 +210,8 @@ class RequestService:
             request_type = RequestType(data.request_type)
         except ValueError:
             raise ValidationError({"request_type": "Pick a request type."}) from None
-        title = clean(data.title, 300)
+        title = data.title.strip()
+        description = _normalize_newlines(data.description).strip()
         errors.update(
             validate_request_fields(
                 request_type,
@@ -213,7 +234,7 @@ class RequestService:
             location = self._session.get(Location, data.target_location_id)
             if location is None or not location.active:
                 errors["target_location_id"] = "Pick an active location."
-        if len(data.description) > MAX_DESCRIPTION_LENGTH:
+        if len(description) > MAX_DESCRIPTION_LENGTH:
             errors["description"] = (
                 f"Keep the description under {MAX_DESCRIPTION_LENGTH} characters."
             )
@@ -222,7 +243,7 @@ class RequestService:
         request = AssetRequest(
             request_type=request_type.value,
             title=title,
-            description=data.description.strip(),
+            description=description,
             status=RequestStatus.OPEN.value,
             requester_id=self._principal.id,
             asset_id=data.asset_id,
@@ -250,7 +271,11 @@ class RequestService:
         return request
 
     def assign(self, request_id: int, assignee_id: int | None) -> AssetRequest:
-        """Assign an open request to a technician, or unassign it with None."""
+        """Assign an open request to a technician, or unassign it with None.
+
+        The write is conditional on the request still being open and still
+        having the assignee this actor saw, so racing edits cannot both win.
+        """
         require(self._principal, Permission.REQUEST_MANAGE)
         request = self.get(request_id)
         if RequestStatus(request.status).is_terminal:
@@ -269,38 +294,59 @@ class RequestService:
                 )
         if request.assignee_id == assignee_id:
             return request
-        changes = diff(
-            {"assignee_id": request.assignee_id}, {"assignee_id": assignee_id}
-        )
-        request.assignee_id = assignee_id
-        record_event(
-            self._session,
-            RequestAssigned(
-                entity_id=request.id,
-                actor_id=self._principal.id,
-                requester_id=request.requester_id,
-                assignee_id=assignee_id,
-                changes=changes,
-            ),
-        )
+        self._set_assignee(request, assignee_id)
         self._session.commit()
+        self._session.refresh(request)
         return request
 
+    def release_assignments(self, user_id: int) -> None:
+        """Return every open request assigned to ``user_id`` to the queue.
+
+        Runs inside the caller's transaction; the caller commits.
+        """
+        require(self._principal, Permission.REQUEST_MANAGE)
+        rows = self._session.scalars(
+            select(AssetRequest).where(
+                AssetRequest.assignee_id == user_id,
+                AssetRequest.status.in_(ACTIVE_STATUSES),
+            )
+        ).all()
+        for request in rows:
+            self._set_assignee(request, None)
+
     def change_status(self, request_id: int, target: str) -> AssetRequest:
-        """Move a request to ``target`` if the state machine and role allow it."""
+        """Move a request to ``target`` if the state machine and role allow it.
+
+        The write only applies if the status is still the one this actor saw.
+        """
         request = self.get(request_id)
         try:
+            target_status = RequestStatus(target)
+        except ValueError:
+            raise ValidationError({"status": "Pick a valid status."}) from None
+        current = RequestStatus(request.status)
+        try:
             new_status = transition(
-                RequestStatus(request.status),
-                RequestStatus(target),
+                current,
+                target_status,
                 is_manager=self._is_manager,
                 is_requester=request.requester_id == self._principal.id,
             )
-        except (InvalidTransitionError, ValueError) as exc:
+        except InvalidTransitionError as exc:
             raise ValidationError({"status": str(exc)}) from None
-        changes = diff({"status": request.status}, {"status": new_status.value})
-        request.status = new_status.value
-        request.resolved_at = utcnow() if new_status.is_terminal else None
+        result = self._session.execute(
+            update(AssetRequest)
+            .where(AssetRequest.id == request.id, AssetRequest.status == current.value)
+            .values(
+                status=new_status.value,
+                resolved_at=utcnow() if new_status.is_terminal else None,
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            self._session.rollback()
+            raise ConflictError(_CHANGED)
         record_event(
             self._session,
             RequestStatusChanged(
@@ -308,16 +354,17 @@ class RequestService:
                 actor_id=self._principal.id,
                 requester_id=request.requester_id,
                 assignee_id=request.assignee_id,
-                changes=changes,
+                changes=diff({"status": current.value}, {"status": new_status.value}),
             ),
         )
         self._session.commit()
+        self._session.refresh(request)
         return request
 
     def comment(self, request_id: int, body: str) -> RequestComment:
         """Add a comment to a visible request."""
         request = self.get(request_id)
-        body = body.strip()
+        body = _normalize_newlines(body).strip()
         if not body:
             raise ValidationError({"body": "Write a comment first."})
         if len(body) > MAX_COMMENT_LENGTH:
@@ -328,6 +375,7 @@ class RequestService:
             request_id=request.id, author_id=self._principal.id, body=body
         )
         self._session.add(comment)
+        request.updated_at = utcnow()
         self._session.flush()
         record_event(
             self._session,
@@ -341,3 +389,36 @@ class RequestService:
         )
         self._session.commit()
         return comment
+
+    # Helpers --------------------------------------------------------------
+
+    def _set_assignee(self, request: AssetRequest, assignee_id: int | None) -> None:
+        previous = request.assignee_id
+        same_assignee = (
+            AssetRequest.assignee_id.is_(None)
+            if previous is None
+            else AssetRequest.assignee_id == previous
+        )
+        result = self._session.execute(
+            update(AssetRequest)
+            .where(
+                AssetRequest.id == request.id,
+                AssetRequest.status.in_(ACTIVE_STATUSES),
+                same_assignee,
+            )
+            .values(assignee_id=assignee_id, updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            self._session.rollback()
+            raise ConflictError(_CHANGED)
+        record_event(
+            self._session,
+            RequestAssigned(
+                entity_id=request.id,
+                actor_id=self._principal.id,
+                requester_id=request.requester_id,
+                assignee_id=assignee_id,
+                changes=diff({"assignee_id": previous}, {"assignee_id": assignee_id}),
+            ),
+        )

@@ -11,7 +11,7 @@ from ithub.domain.metadata import FieldType
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import ValidationError
 from ithub.services.metadata_fields import MetadataFieldService
-from ithub.web.forms import FormData, checkbox, choices_from, optional_int
+from ithub.web.forms import FormData, RecordId, checkbox, choices_from, int_field
 from ithub.web.templating import flash, render
 
 router = APIRouter(prefix="/admin/fields", dependencies=[Depends(csrf_protect)])
@@ -47,14 +47,18 @@ def create_field(
     request: Request, db: DbSession, principal: FieldAdmin, form: FormData
 ) -> Response:
     """Define a new custom field."""
+    order_errors: dict[str, str] = {}
+    sort_order = int_field(order_errors, form, "sort_order")
     try:
+        if order_errors:
+            raise ValidationError(order_errors)
         field = MetadataFieldService(db, principal).create(
             label=form.get("label", ""),
             key=form.get("key", ""),
             field_type=form.get("field_type", ""),
             required=checkbox(form, "required"),
             choices=choices_from(form),
-            sort_order=optional_int(form.get("sort_order")) or 0,
+            sort_order=sort_order,
         )
     except ValidationError as exc:
         return render(
@@ -69,7 +73,7 @@ def create_field(
 
 @router.get("/{field_id}/edit")
 def edit_field_page(
-    request: Request, field_id: int, db: DbSession, principal: FieldAdmin
+    request: Request, field_id: RecordId, db: DbSession, principal: FieldAdmin
 ) -> Response:
     """Show the edit form for a field (key and type are read-only)."""
     field = MetadataFieldService(db, principal).get(field_id)
@@ -87,20 +91,24 @@ def edit_field_page(
 @router.post("/{field_id}/edit")
 def update_field(
     request: Request,
-    field_id: int,
+    field_id: RecordId,
     db: DbSession,
     principal: FieldAdmin,
     form: FormData,
 ) -> Response:
     """Save field changes."""
     service = MetadataFieldService(db, principal)
+    order_errors: dict[str, str] = {}
+    sort_order = int_field(order_errors, form, "sort_order")
     try:
+        if order_errors:
+            raise ValidationError(order_errors)
         field = service.update(
             field_id,
             label=form.get("label", ""),
             required=checkbox(form, "required"),
             choices=choices_from(form),
-            sort_order=optional_int(form.get("sort_order")) or 0,
+            sort_order=sort_order,
         )
     except ValidationError as exc:
         return render(
@@ -116,7 +124,7 @@ def update_field(
 @router.post("/{field_id}/active")
 def set_field_active(
     request: Request,
-    field_id: int,
+    field_id: RecordId,
     db: DbSession,
     principal: FieldAdmin,
     form: FormData,

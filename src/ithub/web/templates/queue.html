@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "requests/_table.html" import request_table with context %}
+{% block title %}Queue{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Queue</h1>
+    <p class="lede">Open requests, oldest first.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/assets/new">{{ m.icon("plus") }}New asset</a>
+    <a class="btn btn-primary" href="/requests/new">{{ m.icon("plus") }}New request</a>
+  </div>
+</div>
+
+<nav class="tabs" aria-label="Queue views">
+  <a href="/?view=all"{% if view == "all" %} aria-current="page"{% endif %}>All open<span class="badge">{{ counts.all }}</span></a>
+  <a href="/?view=unassigned"{% if view == "unassigned" %} aria-current="page"{% endif %}>Unassigned<span class="badge">{{ counts.unassigned }}</span></a>
+  <a href="/?view=mine"{% if view == "mine" %} aria-current="page"{% endif %}><span class="hide-sm">Assigned to me</span><span class="show-sm">Mine</span><span class="badge">{{ counts.assigned }}</span></a>
+</nav>
+
+{% if page.items %}
+  {{ request_table(page.items, ["age", "asset", "requester", "status", "assignee", "take"], next_url=request.url.path ~ ("?" ~ request.url.query if request.url.query else ""), caption="Open requests, oldest first") }}
+  {{ m.pager(page, request, "request") }}
+{% else %}
+  <div class="table-wrap">
+    {% if view == "mine" %}
+      {{ m.empty("inbox", "Nothing assigned to you", "Take a request from the queue and it will show up here.", "/?view=unassigned", "See unassigned requests") }}
+    {% elif view == "unassigned" %}
+      {{ m.empty("circle-check", "Every open request has an owner", "New requests land here until someone takes them.") }}
+    {% else %}
+      {{ m.empty("circle-check", "The queue is clear", "New requests appear here, oldest first.") }}
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

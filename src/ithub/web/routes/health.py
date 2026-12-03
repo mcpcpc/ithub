@@ -9,7 +9,7 @@ from ithub.auth.dependencies import DbSession
 router = APIRouter()
 
 
-@router.get("/healthz")
+@router.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz(db: DbSession) -> JSONResponse:
     """Return 200 when the database answers, 503 otherwise."""
     try:

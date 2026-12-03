@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<article class="narrow">
+<div class="error-page">
   <h1>{{ title }}</h1>
-  <p>{{ message }}</p>
-  <p><a href="/">Back to the dashboard</a></p>
-  <small class="muted">HTTP {{ status_code }}</small>
-</article>
+  <p>{{ message }} <span class="muted">(Error {{ status_code }})</span></p>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/">{{ "Go to ITHub" if not current_user else "Back to " ~ ("the queue" if can(P.REQUEST_MANAGE) else "home") }}</a>
+  </div>
+</div>
 {% endblock %}

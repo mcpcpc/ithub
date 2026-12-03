@@ -7,13 +7,19 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from ithub.auth.csrf import csrf_protect
-from ithub.auth.dependencies import DbSession, Hasher, require_permission
+from ithub.auth.dependencies import (
+    AppSettings,
+    DbSession,
+    Hasher,
+    current_token_hash,
+    require_permission,
+)
 from ithub.db.models import User
 from ithub.domain.roles import Permission, Principal, Role
 from ithub.services.common import ValidationError
 from ithub.services.orgs import OrgService
 from ithub.services.users import UserInput, UserService
-from ithub.web.forms import FormData, checkbox, optional_int
+from ithub.web.forms import FormData, RecordId, checkbox, optional_int, page_number
 from ithub.web.templating import flash, render
 
 router = APIRouter(prefix="/admin/users", dependencies=[Depends(csrf_protect)])
@@ -48,11 +54,18 @@ def _input(form: dict[str, str]) -> UserInput:
 
 @router.get("")
 def list_users(
-    request: Request, db: DbSession, principal: UserAdmin, hasher: Hasher
+    request: Request,
+    db: DbSession,
+    principal: UserAdmin,
+    hasher: Hasher,
+    settings: AppSettings,
 ) -> Response:
-    """List every account."""
-    users = UserService(db, principal, hasher).list()
-    return render(request, "admin/users.html", {"users": users})
+    """List and search accounts, active first."""
+    q = request.query_params.get("q", "")[:100]
+    page = UserService(db, principal, hasher).search(
+        q, page_number(request.query_params.get("page")), settings.page_size
+    )
+    return render(request, "admin/users.html", {"page": page, "q": q})
 
 
 @router.get("/new")
@@ -87,7 +100,11 @@ def create_user(
 
 @router.get("/{user_id}/edit")
 def edit_user_page(
-    request: Request, user_id: int, db: DbSession, principal: UserAdmin, hasher: Hasher
+    request: Request,
+    user_id: RecordId,
+    db: DbSession,
+    principal: UserAdmin,
+    hasher: Hasher,
 ) -> Response:
     """Show the edit form for an account."""
     user = UserService(db, principal, hasher).get(user_id)
@@ -107,7 +124,7 @@ def edit_user_page(
 @router.post("/{user_id}/edit")
 def update_user(
     request: Request,
-    user_id: int,
+    user_id: RecordId,
     db: DbSession,
     principal: UserAdmin,
     hasher: Hasher,
@@ -129,7 +146,7 @@ def update_user(
 @router.post("/{user_id}/active")
 def set_user_active(
     request: Request,
-    user_id: int,
+    user_id: RecordId,
     db: DbSession,
     principal: UserAdmin,
     hasher: Hasher,
@@ -153,7 +170,7 @@ def set_user_active(
 @router.post("/{user_id}/password")
 def reset_password(
     request: Request,
-    user_id: int,
+    user_id: RecordId,
     db: DbSession,
     principal: UserAdmin,
     hasher: Hasher,
@@ -162,7 +179,13 @@ def reset_password(
     """Set a new password for an account; its existing sessions end."""
     service = UserService(db, principal, hasher)
     try:
-        user = service.reset_password(user_id, form.get("password", ""))
+        user = service.reset_password(
+            user_id,
+            form.get("password", ""),
+            keep_token_hash=(
+                current_token_hash(request) if user_id == principal.id else None
+            ),
+        )
     except ValidationError as exc:
         user = service.get(user_id)
         values = {
@@ -173,5 +196,5 @@ def reset_password(
         }
         context = _context(db, principal, user=user, values=values, errors=exc.errors)
         return render(request, "admin/user_form.html", context, status_code=422)
-    flash(request, f"Password reset for {user.username}.")
+    flash(request, f"Password reset for {user.username}. Their other sessions ended.")
     return RedirectResponse("/admin/users", status_code=303)

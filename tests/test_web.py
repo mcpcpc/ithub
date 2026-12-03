@@ -61,7 +61,7 @@ class AuthTests(AppTestCase):
         browser.get("/login")
         response = browser.post("/login", {"username": "user1", "password": "nope"})
         self.assertEqual(response.status_code, 401)
-        self.assertIn("Invalid username or password", response.text)
+        self.assertIn("match an active account", response.text)
 
     def test_logout(self):
         browser = self.browser("user1")
@@ -281,8 +281,8 @@ class AssetFlowTests(AppTestCase):
 
         self.assertEqual(self.dispatch(), 2)
         history = tech.get(f"/assets/{asset.id}").text
-        self.assertIn("Asset created", history)
-        self.assertIn("Asset updated", history)
+        self.assertIn("created the asset", history)
+        self.assertIn("updated the asset", history)
         self.assertIn("Org A", history)  # org_id resolved to its name
 
     def test_validation_errors_redisplay_form(self):
@@ -311,7 +311,9 @@ class AssetFlowTests(AppTestCase):
             f"/assets/{asset.id}/edit", self.form(version="1", name="Stale")
         )
         self.assertEqual(stale.status_code, 409)
-        self.assertIn("changed by someone else", stale.text)
+        self.assertIn("Someone else saved this asset", stale.text)
+        self.assertIn('value="Stale"', stale.text)  # the user's edit survives
+        self.assertIn("Saved by someone else: Renamed", stale.text)
 
     def test_list_search_and_htmx_partial(self):
         add_asset(
@@ -328,7 +330,8 @@ class AssetFlowTests(AppTestCase):
         full = user.get("/assets")
         self.assertIn("SRCH-1", full.text)
         self.assertNotIn("OTHER-1", full.text)
-        self.assertIn('<form role="search"', full.text)
+        self.assertIn('role="search"', full.text)
+        self.assertIn('id="asset-results"', full.text)
         partial = user.get(
             "/assets?q=dock&status=deployed&org_id=&location_id=",
             headers={"HX-Request": "true", "HX-Target": "asset-results"},
@@ -342,7 +345,7 @@ class AssetFlowTests(AppTestCase):
         for i in range(3):
             add_asset(self.session, f"PG-{i}", self.world.org_a, self.world.location)
         page = self.browser("tech1").get("/assets?q=pg")
-        self.assertIn("Page 1 of 2", page.text)
+        self.assertIn("1–2 of 3 assets", page.text)
         self.assertIn("page=2", page.text)
 
 
@@ -404,7 +407,7 @@ class RequestFlowTests(AppTestCase):
         self.dispatch()
         detail = user.get(f"/requests/{ticket.id}")
         self.assertIn("Fulfilled", detail.text)
-        self.assertIn("Request status changed", detail.text)
+        self.assertIn("changed the status", detail.text)
         kinds = [n.kind for n in self.notifier.sent]
         self.assertIn("RequestSubmitted", kinds)
         self.assertIn("RequestStatusChanged", kinds)
@@ -571,7 +574,7 @@ class AdminFlowTests(AppTestCase):
             (["gold", "silver"], True, 2),
         )
         edit = admin.get(f"/admin/fields/{field.id}/edit")
-        self.assertIn("fixed after creation", edit.text)
+        self.assertIn("fixed once a field exists", edit.text)
         self.assertEqual(
             admin.post(
                 f"/admin/fields/{field.id}/edit", {"label": "Tier", "choices": ""}
@@ -588,7 +591,7 @@ class AdminFlowTests(AppTestCase):
         self.assertEqual(
             admin.post(f"/admin/fields/{field.id}/active", {}).status_code, 303
         )
-        self.assertIn("Inactive", admin.get("/admin/fields").text)
+        self.assertIn("Retired", admin.get("/admin/fields").text)
 
     def test_user_crud(self):
         admin = self.browser("admin1")
@@ -641,7 +644,7 @@ class AdminFlowTests(AppTestCase):
             "cannot deactivate your own account", admin.get("/admin/users").text
         )
         own_edit = admin.get(f"/admin/users/{self.world.admin.id}/edit")
-        self.assertIn("You cannot change your own role.", own_edit.text)
+        self.assertIn("You can't change your own role.", own_edit.text)
 
     def test_audit_log_page(self):
         admin = self.browser("admin1")
@@ -651,7 +654,7 @@ class AdminFlowTests(AppTestCase):
             self.session.scalar(select(AuditLogEntry.event_type)), "OrgCreated"
         )
         page = admin.get("/admin/audit?entity_type=org")
-        self.assertIn("Org created", page.text)
+        self.assertIn("created the org", page.text)
         self.assertIn("1 entry", page.text)
         self.assertEqual(
             admin.get("/admin/audit?entity_type=bogus&page=x").status_code, 200
@@ -669,8 +672,9 @@ class AdminFlowTests(AppTestCase):
         page = admin.get("/admin/audit")
         self.assertEqual(page.status_code, 200)
         self.assertIn("gold, silver", page.text)
-        self.assertRegex(page.text, r"<code>required</code>\s*no\s*</li>")
-        self.assertIn('<em class="muted">empty</em>', page.text)
+        self.assertRegex(page.text, r"Required</span>\s*No</div>")
+        self.assertIn("Show 5 recorded values", page.text)
+        self.assertIn("1–2 of 2 entries", page.text)
 
 
 class MiscWebTests(AppTestCase):
@@ -698,7 +702,9 @@ class MiscWebTests(AppTestCase):
         browser = self.browser()
         for path in (
             "/static/htmx-2.0.11.min.js",
-            "/static/pico-2.1.1.min.css",
+            "/static/icons.svg",
+            "/static/app.js",
+            "/static/fonts/inter-latin.woff2",
             "/static/app.css",
         ):
             with self.subTest(path=path):

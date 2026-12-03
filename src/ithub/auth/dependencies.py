@@ -6,15 +6,15 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
-from ithub.auth.passwords import PasswordHasher, session_fingerprint
+from ithub.auth.passwords import PasswordHasher
 from ithub.config import Settings
 from ithub.db.models import User
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import PermissionDeniedError
-from ithub.services.users import AuthService, principal_for
+from ithub.services.sessions import SessionStore, hash_token
+from ithub.services.users import principal_for
 
-SESSION_USER_KEY = "uid"
-SESSION_FINGERPRINT_KEY = "pwf"
+SESSION_TOKEN_KEY = "sid"  # noqa: S105 - a session key name, not a secret
 
 
 class LoginRequiredError(Exception):
@@ -45,21 +45,31 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 Hasher = Annotated[PasswordHasher, Depends(get_hasher)]
 
 
-def get_optional_user(request: Request, db: DbSession, hasher: Hasher) -> User | None:
-    """Return the signed-in user, or None when the session is absent or stale.
+def session_store(db: Session, settings: Settings) -> SessionStore:
+    """Return the server-side session store for this request."""
+    return SessionStore(db, max_age_seconds=settings.session_max_age)
 
-    The session becomes stale when the account is deactivated or its password
-    changes, which signs the user out everywhere.
+
+def current_token_hash(request: Request) -> str | None:
+    """Return the hash of this browser's session token, if it has one."""
+    token = request.session.get(SESSION_TOKEN_KEY)
+    return hash_token(token) if token else None
+
+
+def get_optional_user(
+    request: Request, db: DbSession, settings: AppSettings
+) -> User | None:
+    """Return the signed-in user, or None when the session is absent or revoked.
+
+    Sessions end on sign-out, password change or reset, deactivation, or
+    expiry; a copied cookie stops working at the same moment.
     """
-    user_id = request.session.get(SESSION_USER_KEY)
-    if user_id is None:
+    token = request.session.get(SESSION_TOKEN_KEY)
+    if not token:
         return None
-    user = AuthService(db, hasher).load_active_user(int(user_id))
-    if user is None or request.session.get(
-        SESSION_FINGERPRINT_KEY
-    ) != session_fingerprint(user.password_hash):
-        request.session.pop(SESSION_USER_KEY, None)
-        request.session.pop(SESSION_FINGERPRINT_KEY, None)
+    user = session_store(db, settings).resolve(token)
+    if user is None:
+        request.session.pop(SESSION_TOKEN_KEY, None)
         return None
     request.state.user = user
     return user
@@ -94,13 +104,15 @@ def require_permission(permission: Permission) -> Callable[[Principal], Principa
     return dependency
 
 
-def sign_in(request: Request, user: User) -> None:
-    """Start a fresh session for ``user``."""
+def sign_in(request: Request, db: Session, settings: Settings, user: User) -> None:
+    """Start a fresh server-side session for ``user`` in this browser."""
     request.session.clear()
-    request.session[SESSION_USER_KEY] = user.id
-    request.session[SESSION_FINGERPRINT_KEY] = session_fingerprint(user.password_hash)
+    request.session[SESSION_TOKEN_KEY] = session_store(db, settings).issue(user)
 
 
-def refresh_fingerprint(request: Request, user: User) -> None:
-    """Keep the current session valid after the user changes their own password."""
-    request.session[SESSION_FINGERPRINT_KEY] = session_fingerprint(user.password_hash)
+def sign_out(request: Request, db: Session, settings: Settings) -> None:
+    """Revoke this browser's session and clear the cookie."""
+    token = request.session.get(SESSION_TOKEN_KEY)
+    if token:
+        session_store(db, settings).revoke(token)
+    request.session.clear()

@@ -15,6 +15,7 @@ from ithub.domain.events import AssetCreated, AssetUpdated
 from ithub.domain.metadata import (
     MetadataValidationError,
     merge_custom_fields,
+    normalize_mac,
     validate_values,
 )
 from ithub.domain.policies import asset_scope, can_view_asset
@@ -26,10 +27,10 @@ from ithub.services.common import (
     NotFoundError,
     Page,
     ValidationError,
-    clean,
     diff,
     paginate,
     require,
+    text_field,
 )
 from ithub.services.metadata_fields import MetadataFieldService
 
@@ -92,13 +93,13 @@ class AssetService:
         """Return one page of visible assets matching ``filters``, ordered by tag."""
         require(self._principal, Permission.ASSET_VIEW)
         query = self._visible(select(Asset)).order_by(Asset.asset_tag)
-        if term := filters.q.strip().lower():
+        if term := filters.q.strip().casefold():
             values = func.json_each(Asset.custom_fields).table_valued("value")
             in_custom = (
                 select(1)
                 .select_from(values)
                 .where(
-                    func.lower(cast(values.c.value, String)).contains(
+                    func.casefold(cast(values.c.value, String)).contains(
                         term, autoescape=True
                     )
                 )
@@ -106,8 +107,8 @@ class AssetService:
             )
             query = query.where(
                 or_(
-                    func.lower(Asset.asset_tag).contains(term, autoescape=True),
-                    func.lower(Asset.name).contains(term, autoescape=True),
+                    func.casefold(Asset.asset_tag).contains(term, autoescape=True),
+                    func.casefold(Asset.name).contains(term, autoescape=True),
                     in_custom,
                 )
             )
@@ -148,6 +149,36 @@ class AssetService:
         if asset_id is None:
             raise NotFoundError("Asset not found.")
         return self.get(asset_id)
+
+    def find_exact(self, term: str) -> Asset | None:
+        """Return the one visible asset whose tag or metadata value equals ``term``.
+
+        Used by the header search: an exact tag wins; otherwise a metadata value
+        (serial, MAC in any accepted format, IP) must match exactly one asset.
+        """
+        term = term.strip()
+        if not term:
+            return None
+        try:
+            return self.get_by_tag(term)
+        except NotFoundError:
+            pass
+        candidates = {term.casefold()}
+        try:
+            candidates.add(normalize_mac(term).casefold())
+        except ValueError:
+            pass
+        values = func.json_each(Asset.custom_fields).table_valued("value")
+        matches_value = (
+            select(1)
+            .select_from(values)
+            .where(func.casefold(cast(values.c.value, String)).in_(candidates))
+            .exists()
+        )
+        matches = self._session.scalars(
+            self._visible(select(Asset)).where(matches_value).limit(2)
+        ).all()
+        return matches[0] if len(matches) == 1 else None
 
     def history(self, asset_id: int) -> list[AuditLogEntry]:
         """Return the audit trail of a visible asset, newest first."""
@@ -250,10 +281,15 @@ class AssetService:
             errors, "owner_id", User, data.owner_id, current, required=False
         )
 
+        name = text_field(errors, "name", data.name, max_length=200)
         definitions = self._fields.active_definitions()
         custom: dict[str, Any] = {}
         try:
-            validated = validate_values(definitions, data.custom_fields)
+            validated = validate_values(
+                definitions,
+                data.custom_fields,
+                existing=current.custom_fields if current is not None else None,
+            )
         except MetadataValidationError as exc:
             errors.update(
                 {f"{CUSTOM_FIELD_PREFIX}{k}": v for k, v in exc.errors.items()}
@@ -268,7 +304,7 @@ class AssetService:
             raise ValidationError(errors)
         values = {
             "asset_tag": tag,
-            "name": clean(data.name, 200),
+            "name": name,
             "status": status.value if status else "",
             "org_id": data.org_id,
             "location_id": data.location_id,

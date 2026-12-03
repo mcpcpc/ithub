@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "requests/_table.html" import request_table with context %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Your equipment</h1>
+    <p class="lede">Something not working, or need something new? Raise a request and IT will pick it up.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/requests/new">{{ m.icon("plus") }}New request</a>
+  </div>
+</div>
+
+{% if my_assets %}
+<ul class="cards" aria-label="Assets assigned to you">
+  {% for a in my_assets %}
+  <li class="card-row">
+    <div>
+      <div class="primary">{{ m.asset_tag(a) }}<span>{{ a.name }}</span>{{ m.asset_status(a.status) }}</div>
+      <p class="secondary">{{ m.icon("map-pin", "icon icon-sm") }} {{ a.location.name }}</p>
+    </div>
+    <a class="btn btn-sm" href="/requests/new?asset_id={{ a.id }}">{{ m.icon("wrench") }}Report a problem</a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="table-wrap">{{ m.empty("laptop", "No equipment assigned to you", "If you use a laptop or phone that isn't listed, let IT know with a new request.") }}</div>
+{% endif %}
+
+<section class="section" aria-labelledby="open-heading">
+  <div class="section-head">
+    <h2 id="open-heading">Your open requests<span class="count">{{ open_requests.total }}</span></h2>
+    <a href="/requests?status=any">See all your requests</a>
+  </div>
+  {% if open_requests.items %}
+    {{ request_table(open_requests.items, ["asset", "status", "assignee", "updated"], caption="Your open requests") }}
+  {% else %}
+    <div class="table-wrap">{{ m.empty("inbox", "No open requests", "Requests you raise show up here until IT closes them.") }}</div>
+  {% endif %}
+</section>
+{% endblock %}

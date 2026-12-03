@@ -1,29 +1,43 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}Users{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Users</h1>
-  <a href="/admin/users/new" role="button">New user</a>
+  <div>
+    <h1>Users</h1>
+    <p class="lede">Accounts and roles. Employees need an org; it decides which assets they see.</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="/admin/users/new">{{ m.icon("plus") }}New user</a></div>
 </div>
-<div class="overflow-auto">
-<table class="striped">
-  <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Org</th><th>Status</th><th></th></tr></thead>
-  <tbody>
-  {% for u in users %}
-    <tr>
-      <td>{{ u.username }}</td>
-      <td>{{ u.display_name }}</td>
-      <td>{{ role_label(u.role) }}</td>
-      <td>{{ u.org.name if u.org else "—" }}</td>
-      <td>{{ m.active_badge(u.active) }}</td>
-      <td class="actions">
-        <a href="/admin/users/{{ u.id }}/edit">Edit</a>
-        {% if u.id != current_user.id %}{{ m.toggle_active("/admin/users/%d/active" % u.id, u.active) }}{% endif %}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<form class="toolbar toolbar-inline" role="search" method="get" action="/admin/users">
+  <div class="field search-field">
+    <label for="q" class="visually-hidden">Search users</label>
+    {{ m.icon("search") }}
+    <input type="search" id="q" name="q" value="{{ q }}" placeholder="Name or username" autocomplete="off">
+  </div>
+  <button type="submit" class="btn">Search</button>
+  {% if q %}<a class="btn btn-ghost" href="/admin/users">Clear</a>{% endif %}
+</form>
+{% if page.items %}
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">User accounts</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Org</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for u in page.items %}
+      <tr class="card-grid">
+        <td class="title-cell c-lead"><a href="/admin/users/{{ u.id }}/edit">{{ u.display_name }}</a> {{ m.inactive(u.active) }}{% if u.id == current_user.id %} <span class="muted">(you)</span>{% endif %}</td>
+        <td class="hide-sm-cell"><span class="tag">{{ u.username }}</span></td>
+        <td class="hide-sm-cell">{{ role_label(u.role) }}</td>
+        <td class="hide-sm-cell">{{ u.org.name if u.org else "—" }}</td>
+        <td class="only-sm c-line2"><span class="tag">{{ u.username }}</span> · {{ role_label(u.role) }}{% if u.org %} · {{ u.org.name }}{% endif %}</td>
+        <td class="actions-cell c-trail"><a class="btn btn-ghost btn-sm" href="/admin/users/{{ u.id }}/edit" aria-label="Manage {{ u.username }}">Manage</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
+{{ m.pager(page, request, "user") }}
+{% else %}
+<div class="table-wrap">{{ m.empty("users", "No users match", "Try part of the username or the person's name.", "/admin/users", "Clear search") }}</div>
+{% endif %}
 {% endblock %}

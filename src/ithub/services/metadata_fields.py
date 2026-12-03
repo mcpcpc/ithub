@@ -14,7 +14,14 @@ from ithub.domain.metadata import (
 )
 from ithub.domain.roles import Permission, Principal
 from ithub.events.outbox import record_event
-from ithub.services.common import NotFoundError, ValidationError, clean, diff, require
+from ithub.services.common import (
+    NotFoundError,
+    ValidationError,
+    diff,
+    flush_or_invalid,
+    require,
+    text_field,
+)
 
 
 def to_definition(field: MetadataField) -> FieldDefinition:
@@ -67,11 +74,16 @@ class MetadataFieldService:
     ) -> MetadataField:
         """Define a new field. ``key`` defaults to a slug of ``label``."""
         require(self._principal, Permission.FIELD_MANAGE)
-        label = clean(label, 120)
+        errors: dict[str, str] = {}
+        label = text_field(
+            errors,
+            "label",
+            label,
+            max_length=120,
+            required=True,
+            required_message="Label is required.",
+        )
         key = slugify_key(key or label)
-        errors = {}
-        if not label:
-            errors["label"] = "Label is required."
         if key_error := validate_field_key(key):
             errors["key"] = key_error
         elif self._session.scalar(
@@ -96,7 +108,7 @@ class MetadataFieldService:
             sort_order=sort_order,
         )
         self._session.add(field)
-        self._session.flush()
+        flush_or_invalid(self._session, {"key": "Another field already uses this key."})
         record_event(
             self._session,
             MetadataFieldDefined(
@@ -126,10 +138,15 @@ class MetadataFieldService:
         """Edit a field's label, required flag, options and order (not key or type)."""
         require(self._principal, Permission.FIELD_MANAGE)
         field = self.get(field_id)
-        label = clean(label, 120)
-        errors = {}
-        if not label:
-            errors["label"] = "Label is required."
+        errors: dict[str, str] = {}
+        label = text_field(
+            errors,
+            "label",
+            label,
+            max_length=120,
+            required=True,
+            required_message="Label is required.",
+        )
         if choices_error := validate_choices(FieldType(field.field_type), choices):
             errors["choices"] = choices_error
         if errors:

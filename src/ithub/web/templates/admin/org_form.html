@@ -1,17 +1,20 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}{{ "Edit org" if org else "New org" }}{% endblock %}
 {% block content %}
-<article class="narrow">
-  <h1>{{ "Edit " ~ org.name if org else "New org" }}</h1>
-  <form method="post" action="{{ '/admin/orgs/%d/edit' % org.id if org else '/admin/orgs/new' }}">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/admin/orgs">Orgs</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ org.name if org else "New" }}</span></nav>
+<div class="narrow">
+  <div class="page-header"><h1>{{ "Edit org" if org else "New org" }}</h1></div>
+  {{ m.error_summary(errors, {"name": "Name", "code": "Code"}) }}
+  <form method="post" action="{{ '/admin/orgs/%d/edit' % org.id if org else '/admin/orgs/new' }}" class="panel" novalidate>
     {{ m.csrf() }}
-    {{ m.input("name", "Name", values, errors, required=true, maxlength=120, placeholder="Finance") }}
-    {{ m.input("code", "Code", values, errors, required=true, maxlength=20, placeholder="FIN", hint="Short unique code, stored in upper case.") }}
-    <div class="actions">
-      <button type="submit">{{ "Save" if org else "Create org" }}</button>
-      <a href="/admin/orgs">Cancel</a>
+    <div class="form-section">
+      {{ m.input("name", "Name", values, errors, required=true, maxlength=120, placeholder="Finance", autofocus=not org) }}
+      {{ m.input("code", "Code", values, errors, required=true, maxlength=20, placeholder="FIN", hint="Short and unique: letters, digits, dashes. Stored in upper case.") }}
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/admin/orgs">Cancel</a>
+      <button type="submit" class="btn btn-primary">{{ "Save" if org else "Create org" }}</button>
     </div>
   </form>
-</article>
+</div>
 {% endblock %}

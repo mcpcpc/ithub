@@ -1,19 +1,24 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}{{ "Edit location" if location else "Add location" }}{% endblock %}
 {% block content %}
-<article class="narrow">
-  <h1>{{ "Edit " ~ location.name if location else "Add location" }}</h1>
-  <form method="post" action="{{ '/locations/%d/edit' % location.id if location else '/locations/new' }}">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/locations">Locations</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ location.name if location else "New" }}</span></nav>
+<div class="narrow">
+  <div class="page-header"><h1>{{ "Edit location" if location else "Add location" }}</h1></div>
+  {{ m.error_summary(errors, {"name": "Name", "site": "Site", "building": "Building", "room": "Room"}) }}
+  <form method="post" action="{{ '/locations/%d/edit' % location.id if location else '/locations/new' }}" class="panel" novalidate>
     {{ m.csrf() }}
-    {{ m.input("name", "Name", values, errors, required=true, maxlength=120, placeholder="HQ — Floor 3 — Room 301") }}
-    {{ m.input("site", "Site", values, errors, maxlength=120) }}
-    {{ m.input("building", "Building", values, errors, maxlength=120) }}
-    {{ m.input("room", "Room", values, errors, maxlength=60) }}
-    <div class="actions">
-      <button type="submit">{{ "Save" if location else "Add location" }}</button>
-      <a href="/locations">Cancel</a>
+    <div class="form-section">
+      {{ m.input("name", "Name", values, errors, required=true, maxlength=120, placeholder="HQ · 3F · Room 301", hint="What technicians see when they pick a location.", autofocus=not location) }}
+      <div class="form-grid">
+        {{ m.input("site", "Site", values, errors, maxlength=120, placeholder="Headquarters") }}
+        {{ m.input("building", "Building", values, errors, maxlength=120, placeholder="Main") }}
+        {{ m.input("room", "Room", values, errors, maxlength=60, placeholder="301") }}
+      </div>
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/locations">Cancel</a>
+      <button type="submit" class="btn btn-primary">{{ "Save" if location else "Add location" }}</button>
     </div>
   </form>
-</article>
+</div>
 {% endblock %}

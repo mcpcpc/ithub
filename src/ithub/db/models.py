@@ -68,6 +68,18 @@ class User(Base):
     org: Mapped[Org | None] = relationship(lazy="joined")
 
 
+class UserSession(Base):
+    """A server-side sign-in session; only the cookie token's hash is stored."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    revoked_at: Mapped[datetime | None]
+
+
 class MetadataField(Base):
     """An admin-defined custom field; ``key`` and ``field_type`` are immutable."""
 

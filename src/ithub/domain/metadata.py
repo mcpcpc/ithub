@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -11,7 +12,14 @@ from typing import Any
 MAX_TEXT_LENGTH = 500
 MAX_CHOICES = 100
 _KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-_MAC_HEX = re.compile(r"^[0-9a-f]{12}$")
+_MAC_FORMATS = (
+    re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"),
+    re.compile(r"^[0-9a-f]{2}(-[0-9a-f]{2}){5}$"),
+    re.compile(r"^[0-9a-f]{4}(\.[0-9a-f]{4}){2}$"),
+    re.compile(r"^[0-9a-f]{12}$"),
+)
+_NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$", re.ASCII)
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$", re.ASCII)
 _TRUE_VALUES = frozenset({"true", "on", "1", "yes"})
 _FALSE_VALUES = frozenset({"false", "off", "0", "no", ""})
 
@@ -64,8 +72,14 @@ class MetadataValidationError(ValueError):
 
 
 def slugify_key(text: str) -> str:
-    """Derive a field key (lowercase, underscores) from a label or raw key."""
-    slug = re.sub(r"[^a-z0-9]+", "_", text.strip().lower()).strip("_")
+    """Derive a field key (lowercase ASCII, underscores) from a label or raw key.
+
+    Accents are folded (``Größe`` becomes ``grosse``); characters with no
+    Latin equivalent are dropped, which may leave an empty key.
+    """
+    folded = unicodedata.normalize("NFKD", text.strip().casefold())
+    ascii_only = folded.encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "_", ascii_only).strip("_")
     if slug and not slug[0].isalpha():
         slug = f"f_{slug}"
     return slug[:64]
@@ -73,19 +87,24 @@ def slugify_key(text: str) -> str:
 
 def validate_field_key(key: str) -> str | None:
     """Return an error message when ``key`` is not a valid field key, else None."""
+    if not key:
+        return "Enter a key using letters a-z, digits and underscores."
     if not _KEY_PATTERN.match(key):
         return "Use lowercase letters, digits and underscores, starting with a letter."
     return None
 
 
 def parse_choices(raw: str) -> tuple[str, ...]:
-    """Split comma- or newline-separated choices, dropping blanks and duplicates."""
-    seen: dict[str, None] = {}
+    """Split comma- or newline-separated choices, dropping blanks and duplicates.
+
+    Duplicates are detected ignoring case; the first spelling wins.
+    """
+    seen: dict[str, str] = {}
     for part in re.split(r"[,\n]", raw):
         value = part.strip()
         if value:
-            seen.setdefault(value, None)
-    return tuple(seen)
+            seen.setdefault(value.casefold(), value)
+    return tuple(seen.values())
 
 
 def validate_choices(field_type: FieldType, choices: tuple[str, ...]) -> str | None:
@@ -101,10 +120,14 @@ def validate_choices(field_type: FieldType, choices: tuple[str, ...]) -> str | N
 
 
 def normalize_mac(raw: str) -> str:
-    """Normalize a MAC address to ``AA:BB:CC:DD:EE:FF``; raise ValueError if invalid."""
-    hex_only = re.sub(r"[\s:.\-]", "", raw.lower())
-    if not _MAC_HEX.match(hex_only):
+    """Normalize a MAC address to ``AA:BB:CC:DD:EE:FF``; raise ValueError if invalid.
+
+    Accepts colon or dash pairs, Cisco dotted quads, or 12 bare hex digits.
+    """
+    candidate = raw.strip().lower()
+    if not any(pattern.match(candidate) for pattern in _MAC_FORMATS):
         raise ValueError("Enter a MAC address like AA:BB:CC:DD:EE:FF.")
+    hex_only = re.sub(r"[:.\-]", "", candidate)
     return ":".join(hex_only[i : i + 2] for i in range(0, 12, 2)).upper()
 
 
@@ -116,18 +139,19 @@ def _coerce(definition: FieldDefinition, raw: str) -> Any:
                 raise ValueError(f"Must be at most {MAX_TEXT_LENGTH} characters.")
             return raw
         case FieldType.NUMBER:
+            if not _NUMBER.match(raw):
+                raise ValueError("Enter a number, like 16 or 2.5.")
             try:
                 return int(raw)
             except ValueError:
                 pass
-            try:
-                number = float(raw)
-            except ValueError:
-                raise ValueError("Enter a number.") from None
+            number = float(raw)
             if number != number or number in (float("inf"), float("-inf")):
                 raise ValueError("Enter a finite number.")
             return number
         case FieldType.DATE:
+            if not _ISO_DATE.match(raw):
+                raise ValueError("Enter a date as YYYY-MM-DD.")
             try:
                 return date.fromisoformat(raw).isoformat()
             except ValueError:
@@ -154,14 +178,19 @@ def _coerce(definition: FieldDefinition, raw: str) -> Any:
 
 
 def validate_values(
-    definitions: Iterable[FieldDefinition], raw_values: Mapping[str, Any]
+    definitions: Iterable[FieldDefinition],
+    raw_values: Mapping[str, Any],
+    existing: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate raw input against active field definitions.
 
     Returns the normalized values for every definition that has one. Blank
-    optional values are dropped; booleans default to False. Raises
-    ``MetadataValidationError`` listing every invalid or missing field.
+    optional values are dropped; booleans default to False. A choice value
+    that is no longer offered is accepted only when it is unchanged from
+    ``existing``, so retiring an option never silently erases stored data.
+    Raises ``MetadataValidationError`` listing every invalid or missing field.
     """
+    existing = existing or {}
     errors: dict[str, str] = {}
     values: dict[str, Any] = {}
     for definition in definitions:
@@ -176,6 +205,13 @@ def validate_values(
         if not text:
             if definition.required:
                 errors[definition.key] = "This field is required."
+            continue
+        if (
+            definition.field_type is FieldType.CHOICE
+            and text not in definition.choices
+            and text == existing.get(definition.key)
+        ):
+            values[definition.key] = text
             continue
         try:
             values[definition.key] = _coerce(definition, text)

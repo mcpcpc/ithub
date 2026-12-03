@@ -1,35 +1,39 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
 {% block title %}Metadata fields{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Metadata fields</h1>
-  <a href="/admin/fields/new" role="button">New field</a>
+  <div>
+    <h1>Metadata fields</h1>
+    <p class="lede">Extra details recorded on every asset. Retiring a field hides it from forms and keeps the values already saved.</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="/admin/fields/new">{{ m.icon("plus") }}New field</a></div>
 </div>
-<p class="muted">Fields appear on every asset form. Retiring a field hides it from forms but keeps existing values in asset records and history.</p>
 {% if fields %}
-<div class="overflow-auto">
-<table class="striped">
-  <thead><tr><th>Order</th><th>Label</th><th>Key</th><th>Type</th><th>Required</th><th>Status</th><th></th></tr></thead>
-  <tbody>
-  {% for f in fields %}
-    <tr>
-      <td>{{ f.sort_order }}</td>
-      <td>{{ f.label }}</td>
-      <td><code>{{ f.key }}</code></td>
-      <td>{{ field_type_label(f.field_type) }}{% if f.choices %}<br><small class="muted">{{ f.choices|join(", ") }}</small>{% endif %}</td>
-      <td>{{ "Yes" if f.required else "No" }}</td>
-      <td>{{ m.active_badge(f.active) }}</td>
-      <td class="actions">
-        <a href="/admin/fields/{{ f.id }}/edit">Edit</a>
-        {{ m.toggle_active("/admin/fields/%d/active" % f.id, f.active, activate_label="Restore", deactivate_label="Retire") }}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">Metadata fields in display order</caption>
+    <thead><tr><th scope="col">Label</th><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for f in fields %}
+      <tr>
+        <td class="title-cell"><a href="/admin/fields/{{ f.id }}/edit">{{ f.label }}</a> {% if not f.active %}<span class="chip">Retired</span>{% endif %}
+          {% if f.choices %}<span class="cell-sub">{{ f.choices|join(", ") }}</span>{% endif %}</td>
+        <td class="minor" data-label="Key"><span class="tag">{{ f.key }}</span></td>
+        <td class="minor" data-label="Type">{{ field_type_label(f.field_type) }}</td>
+        <td class="minor" data-label="Required">{{ "Yes" if f.required else "No" }}</td>
+        <td class="actions-cell">
+          {% if f.active %}
+            {{ m.action_form("/admin/fields/%d/active" % f.id, "Retire", "btn btn-ghost btn-sm", confirm="Retire " ~ f.label ~ "? It leaves the asset form. Values already saved stay in each asset's record.") }}
+          {% else %}
+            {{ m.action_form("/admin/fields/%d/active" % f.id, "Restore", "btn btn-sm", fields={"active": "on"}) }}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% else %}
-<p>No fields yet. Common choices: MAC address, serial number, manufacturer, purchase date.</p>
+<div class="table-wrap">{{ m.empty("sliders-horizontal", "No fields yet", "Common ones: serial number, MAC address, model, purchase date.", "/admin/fields/new", "New field") }}</div>
 {% endif %}
 {% endblock %}

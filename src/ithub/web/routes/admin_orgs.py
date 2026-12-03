@@ -10,7 +10,7 @@ from ithub.auth.dependencies import DbSession, require_permission
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import ValidationError
 from ithub.services.orgs import OrgService
-from ithub.web.forms import FormData, checkbox
+from ithub.web.forms import FormData, RecordId, checkbox
 from ithub.web.templating import flash, render
 
 router = APIRouter(prefix="/admin/orgs", dependencies=[Depends(csrf_protect)])
@@ -50,7 +50,7 @@ def create_org(
 
 @router.get("/{org_id}/edit")
 def edit_org_page(
-    request: Request, org_id: int, db: DbSession, principal: OrgAdmin
+    request: Request, org_id: RecordId, db: DbSession, principal: OrgAdmin
 ) -> Response:
     """Show the edit form for an org."""
     org = OrgService(db, principal).get(org_id)
@@ -62,7 +62,11 @@ def edit_org_page(
 
 @router.post("/{org_id}/edit")
 def update_org(
-    request: Request, org_id: int, db: DbSession, principal: OrgAdmin, form: FormData
+    request: Request,
+    org_id: RecordId,
+    db: DbSession,
+    principal: OrgAdmin,
+    form: FormData,
 ) -> Response:
     """Save org changes."""
     service = OrgService(db, principal)
@@ -79,7 +83,11 @@ def update_org(
 
 @router.post("/{org_id}/active")
 def set_org_active(
-    request: Request, org_id: int, db: DbSession, principal: OrgAdmin, form: FormData
+    request: Request,
+    org_id: RecordId,
+    db: DbSession,
+    principal: OrgAdmin,
+    form: FormData,
 ) -> Response:
     """Deactivate or reactivate an org."""
     org = OrgService(db, principal).set_active(org_id, checkbox(form, "active"))

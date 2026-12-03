@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
 from ithub import cli
-from ithub.auth.passwords import Argon2Hasher, session_fingerprint
+from ithub.auth.passwords import Argon2Hasher
 from ithub.config import Settings
 from ithub.db.engine import make_engine
 from ithub.db.models import Base
@@ -139,10 +139,6 @@ class PasswordHasherTests(unittest.TestCase):
         self.assertFalse(hasher.verify("not-a-hash", "x"))
         self.assertFalse(hasher.needs_rehash(hashed))
         self.assertTrue(hasher.needs_rehash("not-a-hash"))
-
-    def test_session_fingerprint_changes_with_hash(self):
-        self.assertNotEqual(session_fingerprint("a"), session_fingerprint("b"))
-        self.assertEqual(len(session_fingerprint("a")), 16)
 
 
 class LifespanTests(unittest.TestCase):

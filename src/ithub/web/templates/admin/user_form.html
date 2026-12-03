@@ -1,53 +1,77 @@
 {% extends "base.html" %}
-{% import "_macros.html" as m with context %}
-{% block title %}{{ "Edit user" if user else "New user" }}{% endblock %}
+{% block title %}{{ user.username if user else "New user" }}{% endblock %}
 {% block content %}
-<article class="narrow">
-  <h1>{{ "Edit " ~ user.username if user else "New user" }}</h1>
-  <form method="post" action="{{ '/admin/users/%d/edit' % user.id if user else '/admin/users/new' }}">
+{% set self_edit = user and user.id == current_user.id %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/admin/users">Users</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ user.username if user else "New" }}</span></nav>
+<div class="narrow">
+  <div class="page-header">
+    <div>
+      <div class="record-title"><h1>{{ user.display_name if user else "New user" }}</h1>{% if user %}{{ m.inactive(user.active) }}{% endif %}</div>
+      {% if user %}<p class="lede"><span class="tag">{{ user.username }}</span></p>{% endif %}
+    </div>
+  </div>
+  {{ m.error_summary(errors, {"username": "Username", "display_name": "Display name", "email": "Email", "role": "Role", "org_id": "Org", "password": "Password", "active": "Status"}) }}
+
+  <form method="post" action="{{ '/admin/users/%d/edit' % user.id if user else '/admin/users/new' }}" class="panel" novalidate>
     {{ m.csrf() }}
-    {% if not user %}
-      {{ m.input("username", "Username", values, errors, required=true, maxlength=64, hint="Lowercase letters, digits, dots, dashes or underscores.") }}
-    {% endif %}
-    {{ m.input("display_name", "Display name", values, errors, required=true, maxlength=120) }}
-    {{ m.input("email", "Email", values, errors, type="email", maxlength=254) }}
-    <label for="role">Role <span class="required" aria-hidden="true">*</span>
-      <select id="role" name="role" required {{ m.invalid(errors, "role") }} {% if user and user.id == current_user.id %}disabled{% endif %}>
-        {% for r in roles %}<option value="{{ r.value }}" {% if values.get("role") == r.value %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
-      </select>
-      {% if user and user.id == current_user.id %}
-        <input type="hidden" name="role" value="{{ user.role }}">
-        <small>You cannot change your own role.</small>
+    <div class="form-section">
+      {% if not user %}
+        {{ m.input("username", "Username", values, errors, required=true, maxlength=64, autocomplete="off", hint="Lowercase letters, digits, dots, dashes or underscores. Can't be changed later.", autofocus=true) }}
       {% endif %}
-      {{ m.error(errors, "role") }}
-    </label>
-    <label for="org_id">Org
-      <select id="org_id" name="org_id" {{ m.invalid(errors, "org_id") }}>
-        <option value="">None</option>
-        {% for o in orgs %}<option value="{{ o.id }}" {% if values.get("org_id", "")|string == o.id|string %}selected{% endif %}>{{ o.name }}{% if not o.active %} (inactive){% endif %}</option>{% endfor %}
-      </select>
-      <small>Required for regular users; it decides which assets they can see.</small>
-      {{ m.error(errors, "org_id") }}
-    </label>
-    {% if not user %}
-      {{ m.input("password", "Initial password", {}, errors, type="password", required=true, autocomplete="new-password", hint="At least 12 characters. Share it securely.") }}
-    {% endif %}
-    <div class="actions">
-      <button type="submit">{{ "Save" if user else "Create user" }}</button>
-      <a href="/admin/users">Cancel</a>
+      {{ m.input("display_name", "Display name", values, errors, required=true, maxlength=120, autocomplete="off") }}
+      {{ m.input("email", "Email", values, errors, type="email", maxlength=254, autocomplete="off") }}
+      <div class="form-grid">
+        {% set role_options = [] %}{% for r in roles %}{% set _ = role_options.append((r.value, r.label)) %}{% endfor %}
+        {% if self_edit %}
+          <div class="field">
+            <span class="field-label">Role</span>
+            <p>{{ role_label(user.role) }}</p>
+            <input type="hidden" name="role" value="{{ user.role }}">
+            <span class="hint">You can't change your own role.</span>
+          </div>
+        {% else %}
+          {{ m.select("role", "Role", role_options, values, errors, required=true) }}
+        {% endif %}
+        {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name ~ ("" if o.active else " (inactive)"))) %}{% endfor %}
+        {{ m.select("org_id", "Org", org_options, values, errors, blank="No org", hint="Required for employees.") }}
+      </div>
+      {% if not user %}
+        {{ m.input("password", "Initial password", {}, errors, type="password", required=true, autocomplete="new-password", hint="At least 12 characters. Share it with them securely.") }}
+      {% endif %}
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/admin/users">Cancel</a>
+      <button type="submit" class="btn btn-primary">{{ "Save" if user else "Create user" }}</button>
     </div>
   </form>
-</article>
 
-{% if user %}
-<article class="narrow">
-  <h2>Reset password</h2>
-  <p class="muted">Signs the user out of every session.</p>
-  <form method="post" action="/admin/users/{{ user.id }}/password">
-    {{ m.csrf() }}
-    {{ m.input("password", "New password", {}, errors, type="password", required=true, autocomplete="new-password") }}
-    <button type="submit" class="secondary">Reset password</button>
-  </form>
-</article>
-{% endif %}
+  {% if user %}
+  <section class="panel section" aria-labelledby="reset-heading">
+    <form method="post" action="/admin/users/{{ user.id }}/password" novalidate hx-boost="true" hx-push-url="false"
+          hx-confirm="Reset the password for {{ user.username }}? They'll be signed out everywhere.">
+      {{ m.csrf() }}
+      <div class="form-section">
+        <h2 id="reset-heading">Reset password</h2>
+        <p class="hint">Signs {{ "you out of every other device" if self_edit else user.username ~ " out of every device" }}.</p>
+        {{ m.input("password", "New password", {}, errors, type="password", required=true, autocomplete="new-password", hint="At least 12 characters.") }}
+        <button type="submit" class="btn">Reset password</button>
+      </div>
+    </form>
+  </section>
+  {% if not self_edit %}
+  <section class="panel section" aria-labelledby="status-heading">
+    <div class="form-section">
+      <h2 id="status-heading">{{ "Deactivate account" if user.active else "Reactivate account" }}</h2>
+      {% if user.active %}
+        <p class="hint">They're signed out at once and can't sign in. Their open requests go back to the queue. Assets they own stay assigned.</p>
+        {{ m.action_form("/admin/users/%d/active" % user.id, "Deactivate " ~ user.username, "btn btn-danger", confirm="Deactivate " ~ user.username ~ "? They're signed out right away and can't sign in until reactivated.") }}
+      {% else %}
+        <p class="hint">They'll be able to sign in again with their current password.</p>
+        {{ m.action_form("/admin/users/%d/active" % user.id, "Reactivate " ~ user.username, "btn", fields={"active": "on"}) }}
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
 {% endblock %}
