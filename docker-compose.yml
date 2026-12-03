@@ -1,7 +1,7 @@
 services:
   ithub:
     build: .
-    image: ithub:1.0.0
+    image: ithub:1.0.1
     restart: unless-stopped
     ports:
       - "8000:8000"
