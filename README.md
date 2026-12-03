@@ -68,7 +68,7 @@ All settings are environment variables:
 
 ## CI/CD
 
-- **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`. It has two jobs:
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request. The `main` ruleset requires its four checks to pass before a PR can merge, so CI doesn't run again on `main`. It has two jobs:
   - black, ruff, and the test suite with coverage, on Python 3.12, 3.13 and 3.14
   - a Docker smoke test: it builds the image with `docker compose`, waits for `/healthz`, creates an admin through the CLI, and checks that the sign-in page renders
 - **CD** (`.github/workflows/release.yml`) runs only when you **publish a GitHub release**. It re-runs CI, then checks that the release tag matches `__version__` in `src/ithub/__init__.py`, so `1.2.0` must be tagged `v1.2.0`. It then pushes a multi-arch image (amd64 and arm64) to GitHub Container Registry as `ghcr.io/<owner>/ithub:<version>` and `:<major>.<minor>`, plus `:latest` for releases that aren't prereleases.
