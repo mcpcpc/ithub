@@ -15,12 +15,14 @@
     <thead><tr><th scope="col">Name</th><th scope="col">Site</th><th scope="col">Building</th><th scope="col">Room</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
       {% for l in locations %}
-      <tr>
-        <td class="title-cell"><a href="/locations/{{ l.id }}/edit">{{ l.name }}</a> {{ m.inactive(l.active) }}</td>
-        <td class="minor" data-label="Site">{{ l.site or "—" }}</td>
-        <td class="minor" data-label="Building">{{ l.building or "—" }}</td>
-        <td class="minor" data-label="Room">{{ l.room or "—" }}</td>
-        <td class="actions-cell">
+      {% set where = [l.site, l.building, l.room]|select|join(" · ") %}
+      <tr class="card-grid">
+        <td class="title-cell c-lead"><a href="/locations/{{ l.id }}/edit">{{ l.name }}</a> {{ m.inactive(l.active) }}</td>
+        <td class="hide-sm-cell">{{ l.site or "—" }}</td>
+        <td class="hide-sm-cell">{{ l.building or "—" }}</td>
+        <td class="hide-sm-cell">{{ l.room or "—" }}</td>
+        {% if where %}<td class="only-sm c-line2">{{ where }}</td>{% endif %}
+        <td class="actions-cell c-trail">
           {% if l.active %}
             {{ m.action_form("/locations/%d/active" % l.id, "Deactivate", "btn btn-ghost btn-sm", confirm="Deactivate " ~ l.name ~ "? It disappears from the location list for new assets. Assets already there keep it.") }}
           {% else %}

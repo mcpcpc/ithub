@@ -15,10 +15,11 @@
     <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
       {% for o in orgs %}
-      <tr>
-        <td class="title-cell"><a href="/admin/orgs/{{ o.id }}/edit">{{ o.name }}</a> {{ m.inactive(o.active) }}</td>
-        <td class="minor" data-label="Code"><span class="tag">{{ o.code }}</span></td>
-        <td class="actions-cell">
+      <tr class="card-grid">
+        <td class="title-cell c-lead"><a href="/admin/orgs/{{ o.id }}/edit">{{ o.name }}</a> {{ m.inactive(o.active) }}</td>
+        <td class="hide-sm-cell"><span class="tag">{{ o.code }}</span></td>
+        <td class="only-sm c-line2"><span class="tag">{{ o.code }}</span></td>
+        <td class="actions-cell c-trail">
           {% if o.active %}
             {{ m.action_form("/admin/orgs/%d/active" % o.id, "Deactivate", "btn btn-ghost btn-sm", confirm="Deactivate " ~ o.name ~ "? No new assets or users can be added to it. Existing ones stay.") }}
           {% else %}
