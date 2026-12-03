@@ -1,0 +1,4 @@
+<option value="">{{ blank }}</option>
+{% for l in locations %}
+<option value="{{ l.id }}"{% if selected == l.id %} selected{% endif %}>{{ l.name }}{% if not l.active %} (inactive){% endif %}</option>
+{% endfor %}

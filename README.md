@@ -17,7 +17,7 @@ Technicians land on the request queue (oldest first, one-click "Take it"). The h
 |---|:-:|:-:|:-:|
 | View assets | own org + assets they own | all | all |
 | Create / edit / retire assets, fill in metadata values | | ✓ | ✓ |
-| Maintain installation locations | | ✓ | ✓ |
+| Maintain installation locations | | own org's | all, including shared |
 | Manage orgs | | | ✓ |
 | Define metadata fields | | | ✓ |
 | Submit requests; comment on / cancel their own | ✓ | ✓ | ✓ |
@@ -40,7 +40,7 @@ Open http://localhost:8000 and sign in. Then, as the administrator:
 1. **Admin → Orgs**: create your orgs.
 2. **Admin → Metadata fields**: define fields such as *MAC address* (type MAC address) or *Serial number*.
 3. **Admin → Users**: create technicians (manager role) and users (user role, with an org).
-4. **Locations** (managers can do this too): add installation locations.
+4. **Locations**: add installation locations. Give each one an org, or leave it shared by every org. Managers add and edit their own org's locations; shared ones are admin-only. An asset's form offers only its org's locations plus the shared ones.
 
 The container applies database migrations on every start. Data lives in the `ithub-data` volume at `/data/ithub.db`.
 

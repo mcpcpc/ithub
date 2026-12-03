@@ -139,8 +139,9 @@ def _form_context(
         "saved": saved or {},
         "fields": MetadataFieldService(db, principal).list(),
         "orgs": _with_current(OrgService(db, principal).list(), asset and asset.org),
-        "locations": _with_current(
-            LocationService(db, principal).list(), asset and asset.location
+        "locations": LocationService(db, principal).options(
+            optional_int(values.get("org_id")),
+            keep=asset.location_id if asset else None,
         ),
         "owners": _with_current(
             UserService(db, principal, hasher).list_assignable(), asset and asset.owner
@@ -194,10 +195,31 @@ def new_asset_page(
 ) -> Response:
     """Show the create-asset form."""
     require(principal, Permission.ASSET_WRITE)
-    values = {"status": AssetStatus.IN_STOCK.value}
+    values = {
+        "status": AssetStatus.IN_STOCK.value,
+        "org_id": str(principal.org_id or ""),
+    }
     return render(
         request, "assets/form.html", _form_context(db, principal, hasher, values=values)
     )
+
+
+@router.get("/location-options")
+def asset_location_options(
+    request: Request, db: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Return the location choices for the org picked on the asset form (HTMX)."""
+    require(principal, Permission.ASSET_WRITE)
+    params = request.query_params
+    selected = optional_int(params.get("location_id"))
+    context = {
+        "locations": LocationService(db, principal).options(
+            optional_int(params.get("org_id")), keep=selected
+        ),
+        "selected": selected,
+        "blank": "Choose a location",
+    }
+    return render(request, "locations/_options.html", context)
 
 
 @router.post("/new")

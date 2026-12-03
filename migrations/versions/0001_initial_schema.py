@@ -19,18 +19,6 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     """Apply this revision."""
     op.create_table(
-        "locations",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("name", sa.String(length=120), nullable=False),
-        sa.Column("site", sa.String(length=120), nullable=False),
-        sa.Column("building", sa.String(length=120), nullable=False),
-        sa.Column("room", sa.String(length=60), nullable=False),
-        sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_locations")),
-        sa.UniqueConstraint("name", name=op.f("uq_locations_name")),
-    )
-    op.create_table(
         "metadata_fields",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("key", sa.String(length=64), nullable=False),
@@ -72,6 +60,27 @@ def upgrade() -> None:
     with op.batch_alter_table("outbox_events", schema=None) as batch_op:
         batch_op.create_index(
             batch_op.f("ix_outbox_events_delivered_at"), ["delivered_at"], unique=False
+        )
+
+    op.create_table(
+        "locations",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("org_id", sa.Integer(), nullable=True),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("site", sa.String(length=120), nullable=False),
+        sa.Column("building", sa.String(length=120), nullable=False),
+        sa.Column("room", sa.String(length=60), nullable=False),
+        sa.Column("active", sa.Boolean(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["org_id"], ["orgs.id"], name=op.f("fk_locations_org_id_orgs")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_locations")),
+        sa.UniqueConstraint("org_id", "name", name="uq_locations_org_id_name"),
+    )
+    with op.batch_alter_table("locations", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_locations_org_id"), ["org_id"], unique=False
         )
 
     op.create_table(
@@ -289,6 +298,9 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_outbox_events_delivered_at"))
 
     op.drop_table("outbox_events")
+    with op.batch_alter_table("locations", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_locations_org_id"))
+
+    op.drop_table("locations")
     op.drop_table("orgs")
     op.drop_table("metadata_fields")
-    op.drop_table("locations")

@@ -33,7 +33,7 @@
           {{ m.select("role", "Role", role_options, values, errors, required=true) }}
         {% endif %}
         {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name ~ ("" if o.active else " (inactive)"))) %}{% endfor %}
-        {{ m.select("org_id", "Org", org_options, values, errors, blank="No org", hint="Required for employees.") }}
+        {{ m.select("org_id", "Org", org_options, values, errors, blank="No org", hint="Required for employees. Managers need one to add and edit locations.") }}
       </div>
       {% if not user %}
         {{ m.input("password", "Initial password", {}, errors, type="password", required=true, autocomplete="new-password", hint="At least 12 characters. Share it with them securely.") }}

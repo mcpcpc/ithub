@@ -13,11 +13,14 @@ from ithub.db.models import (
     Org,
     User,
 )
+from ithub.domain.roles import Role
 from tests.fixtures.support import (
     DEFAULT_PASSWORD,
     AppTestCase,
     add_asset,
     add_field,
+    add_location,
+    add_user,
 )
 
 
@@ -179,7 +182,7 @@ class RbacMatrixTests(AppTestCase):
             ("/requests/new", 200, 200, 200),
             ("/locations", 200, 200, 403),
             ("/locations/new", 200, 200, 403),
-            (f"/locations/{loc}/edit", 200, 200, 403),
+            (f"/locations/{loc}/edit", 200, 403, 403),  # shared: admins only
             ("/admin/orgs", 200, 403, 403),
             ("/admin/orgs/new", 200, 403, 403),
             (f"/admin/orgs/{org}/edit", 200, 403, 403),
@@ -527,19 +530,29 @@ class AdminFlowTests(AppTestCase):
 
     def test_location_crud_by_manager(self):
         tech = self.browser("tech1")
-        self.assertEqual(tech.post("/locations/new", {"name": ""}).status_code, 422)
+        org = str(self.world.org_a.id)
         self.assertEqual(
-            tech.post("/locations/new", {"name": "Lab", "site": "HQ"}).status_code, 303
+            tech.post("/locations/new", {"name": "", "org_id": org}).status_code, 422
         )
-        location = self.session.scalar(select(Location).where(Location.name == "Lab"))
         self.assertEqual(
             tech.post(
-                f"/locations/{location.id}/edit", {"name": "HQ Room 101"}
+                "/locations/new", {"name": "Lab", "site": "HQ", "org_id": org}
+            ).status_code,
+            303,
+        )
+        location = self.session.scalar(select(Location).where(Location.name == "Lab"))
+        self.assertEqual(location.org_id, self.world.org_a.id)
+        self.assertEqual(
+            tech.post(
+                f"/locations/{location.id}/edit",
+                {"name": "HQ Room 101", "org_id": org},
             ).status_code,
             422,
         )
         self.assertEqual(
-            tech.post(f"/locations/{location.id}/edit", {"name": "Lab 2"}).status_code,
+            tech.post(
+                f"/locations/{location.id}/edit", {"name": "Lab 2", "org_id": org}
+            ).status_code,
             303,
         )
         self.assertEqual(
@@ -675,6 +688,120 @@ class AdminFlowTests(AppTestCase):
         self.assertRegex(page.text, r"Required</span>\s*No</div>")
         self.assertIn("Show 5 recorded values", page.text)
         self.assertIn("1–2 of 2 entries", page.text)
+
+
+class OrgLocationTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.a_lab = add_location(self.session, "A Lab", org=self.world.org_a)
+        self.b_lab = add_location(self.session, "B Lab", org=self.world.org_b)
+
+    def test_locations_page_shows_own_org_and_shared_only(self):
+        page = self.browser("tech1").get("/locations").text
+        self.assertIn(f'href="/locations/{self.a_lab.id}/edit"', page)
+        self.assertIn("HQ Room 101", page)
+        self.assertNotIn(f'href="/locations/{self.world.location.id}/edit"', page)
+        self.assertNotIn("B Lab", page)
+        self.assertIn("maintained by administrators", page)
+        self.assertLess(page.index("Org A"), page.index("Shared with every org"))
+        admin_page = self.browser("admin1").get("/locations").text
+        self.assertNotIn("maintained by administrators", admin_page)
+        self.assertLess(admin_page.index("Org B"), admin_page.index("Shared with"))
+        self.assertIn(f'href="/locations/{self.b_lab.id}/edit"', admin_page)
+        self.assertIn(f'href="/locations/{self.world.location.id}/edit"', admin_page)
+
+    def test_manager_form_fixes_the_org(self):
+        page = self.browser("tech1").get("/locations/new").text
+        self.assertIn(
+            f'<input type="hidden" name="org_id" value="{self.world.org_a.id}">', page
+        )
+        self.assertNotIn("Shared by every org", page)
+        self.assertIn(
+            "Shared by every org", self.browser("admin1").get("/locations/new").text
+        )
+
+    def test_manager_cannot_post_to_other_orgs(self):
+        tech = self.browser("tech1")
+        org_b = str(self.world.org_b.id)
+        cases = [
+            ("/locations/new", {"name": "Sneaky", "org_id": org_b}),
+            ("/locations/new", {"name": "Sneaky"}),
+            (f"/locations/{self.b_lab.id}/edit", {"name": "B Lab", "org_id": org_b}),
+            (f"/locations/{self.b_lab.id}/active", {}),
+            (f"/locations/{self.world.location.id}/active", {}),
+        ]
+        for url, data in cases:
+            with self.subTest(url=url, data=data):
+                self.assertEqual(tech.post(url, data).status_code, 403)
+        self.session.expire_all()
+        self.assertTrue(self.session.get(Location, self.b_lab.id).active)
+
+    def test_admin_creates_a_shared_location(self):
+        admin = self.browser("admin1")
+        self.assertEqual(
+            admin.post("/locations/new", {"name": "Depot"}).status_code, 303
+        )
+        depot = self.session.scalar(select(Location).where(Location.name == "Depot"))
+        self.assertIsNone(depot.org_id)
+
+    def test_orgless_manager_cannot_add(self):
+        add_user(self.session, "tech2", Role.MANAGER)
+        tech = self.browser("tech2")
+        page = tech.get("/locations").text
+        self.assertNotIn('href="/locations/new"', page)
+        self.assertIn("You're not assigned to an org.", page)
+        self.assertEqual(tech.get("/locations/new").status_code, 403)
+
+    def test_asset_form_offers_the_orgs_locations(self):
+        page = self.browser("tech1").get("/assets/new").text
+        self.assertIn(f'<option value="{self.world.org_a.id}" selected>', page)
+        self.assertIn("A Lab", page)
+        self.assertNotIn("B Lab", page)
+        self.assertIn('hx-get="/assets/location-options"', page)
+
+    def test_asset_location_options_follow_the_org(self):
+        tech = self.browser("tech1")
+        org_b = self.world.org_b.id
+        options = tech.get(
+            f"/assets/location-options?org_id={org_b}&location_id={self.b_lab.id}"
+        ).text
+        self.assertIn(
+            f'<option value="{self.b_lab.id}" selected>B Lab</option>', options
+        )
+        self.assertIn("HQ Room 101", options)
+        self.assertNotIn("A Lab", options)
+        self.assertEqual(
+            self.browser("user1").get("/assets/location-options").status_code, 403
+        )
+
+    def test_request_location_options_follow_the_org(self):
+        user = self.browser("user1")
+        mine = user.get("/requests/location-options?target_org_id=").text
+        self.assertIn("A Lab", mine)
+        self.assertNotIn("B Lab", mine)
+        self.assertIn("Keep current location", mine)
+        theirs = user.get(
+            f"/requests/location-options?target_org_id={self.world.org_b.id}"
+        ).text
+        self.assertIn("B Lab", theirs)
+        self.assertNotIn("A Lab", theirs)
+        form = user.get("/requests/new").text
+        self.assertIn("A Lab", form)
+        self.assertNotIn("B Lab", form)
+
+    def test_asset_save_rejects_another_orgs_location(self):
+        tech = self.browser("tech1")
+        response = tech.post(
+            "/assets/new",
+            {
+                "asset_tag": "X-1",
+                "status": "deployed",
+                "org_id": str(self.world.org_a.id),
+                "location_id": str(self.b_lab.id),
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Pick a location in this org, or a shared one.", response.text)
 
 
 class MiscWebTests(AppTestCase):

@@ -18,7 +18,7 @@ from ithub.domain.metadata import (
     normalize_mac,
     validate_values,
 )
-from ithub.domain.policies import asset_scope, can_view_asset
+from ithub.domain.policies import asset_scope, can_view_asset, location_fits_org
 from ithub.domain.roles import Permission, Principal
 from ithub.events.outbox import record_event
 from ithub.services.audit import entity_history
@@ -280,6 +280,12 @@ class AssetService:
         self._check_reference(
             errors, "owner_id", User, data.owner_id, current, required=False
         )
+        if "org_id" not in errors and "location_id" not in errors:
+            location = self._session.get(Location, data.location_id)
+            if location is not None and not location_fits_org(
+                location.org_id, data.org_id
+            ):
+                errors["location_id"] = "Pick a location in this org, or a shared one."
 
         name = text_field(errors, "name", data.name, max_length=200)
         definitions = self._fields.active_definitions()

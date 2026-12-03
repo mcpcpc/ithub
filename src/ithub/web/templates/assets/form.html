@@ -40,7 +40,7 @@
       {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name ~ ("" if o.active else " (inactive)"))) %}{% endfor %}
       {{ m.select("org_id", "Assigned org", org_options, values, errors, required=true, blank="Choose an org", saved=saved) }}
       {% set location_options = [] %}{% for l in locations %}{% set _ = location_options.append((l.id, l.name ~ ("" if l.active else " (inactive)"))) %}{% endfor %}
-      {{ m.select("location_id", "Installation location", location_options, values, errors, required=true, blank="Choose a location", saved=saved) }}
+      {{ m.select("location_id", "Installation location", location_options, values, errors, required=true, blank="Choose a location", hint="The assigned org's locations, plus shared ones.", saved=saved, attrs={"hx-get": "/assets/location-options", "hx-trigger": "change from:#org_id", "hx-include": "#org_id, #location_id", "hx-swap": "innerHTML"}) }}
     </div>
   </div>
 

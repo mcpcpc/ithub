@@ -20,7 +20,7 @@ from ithub.domain.events import (
     RequestStatusChanged,
     RequestSubmitted,
 )
-from ithub.domain.policies import can_view_request
+from ithub.domain.policies import can_view_request, location_fits_org
 from ithub.domain.requests import (
     InvalidTransitionError,
     RequestStatus,
@@ -221,9 +221,10 @@ class RequestService:
                 target_location_id=data.target_location_id,
             )
         )
+        asset = None
         if data.asset_id is not None and "asset_id" not in errors:
             try:
-                AssetService(self._session, self._principal).get(data.asset_id)
+                asset = AssetService(self._session, self._principal).get(data.asset_id)
             except NotFoundError:
                 errors["asset_id"] = "Pick an asset you can see."
         if data.target_org_id is not None:
@@ -232,8 +233,15 @@ class RequestService:
                 errors["target_org_id"] = "Pick an active org."
         if data.target_location_id is not None:
             location = self._session.get(Location, data.target_location_id)
+            destination = data.target_org_id or (asset.org_id if asset else None)
             if location is None or not location.active:
                 errors["target_location_id"] = "Pick an active location."
+            elif destination is not None and not location_fits_org(
+                location.org_id, destination
+            ):
+                errors["target_location_id"] = (
+                    "Pick a location in the destination org, or a shared one."
+                )
         if len(description) > MAX_DESCRIPTION_LENGTH:
             errors["description"] = (
                 f"Keep the description under {MAX_DESCRIPTION_LENGTH} characters."

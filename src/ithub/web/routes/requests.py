@@ -105,7 +105,9 @@ def _form_context(
         "errors": errors,
         "types": list(RequestType),
         "orgs": OrgService(db, principal).list(),
-        "locations": LocationService(db, principal).list(),
+        "locations": LocationService(db, principal).options(
+            optional_int(values.get("target_org_id")) or principal.org_id
+        ),
         "suggested_assets": _pickable_assets(db, principal),
     }
 
@@ -127,6 +129,21 @@ def new_request_page(
             pass
     context = _form_context(db, principal, values=values, errors={})
     return render(request, "requests/form.html", context)
+
+
+@router.get("/location-options")
+def request_location_options(
+    request: Request, db: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Return the location choices for the org picked on the request form (HTMX)."""
+    params = request.query_params
+    org_id = optional_int(params.get("target_org_id")) or principal.org_id
+    context = {
+        "locations": LocationService(db, principal).options(org_id),
+        "selected": optional_int(params.get("target_location_id")),
+        "blank": "Keep current location",
+    }
+    return render(request, "locations/_options.html", context)
 
 
 @router.post("/new")

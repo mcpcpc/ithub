@@ -22,7 +22,13 @@ from ithub.domain.metadata import (
     validate_field_key,
     validate_values,
 )
-from ithub.domain.policies import asset_scope, can_view_asset, can_view_request
+from ithub.domain.policies import (
+    asset_scope,
+    can_manage_location,
+    can_view_asset,
+    can_view_request,
+    location_fits_org,
+)
 from ithub.domain.requests import (
     ALLOWED_TRANSITIONS,
     InvalidTransitionError,
@@ -49,6 +55,7 @@ class PermissionMatrixTests(unittest.TestCase):
         Permission.ASSET_VIEW_ALL: {Role.MANAGER, Role.ADMIN},
         Permission.ASSET_WRITE: {Role.MANAGER, Role.ADMIN},
         Permission.LOCATION_MANAGE: {Role.MANAGER, Role.ADMIN},
+        Permission.LOCATION_MANAGE_ALL: {Role.ADMIN},
         Permission.ORG_MANAGE: {Role.ADMIN},
         Permission.FIELD_MANAGE: {Role.ADMIN},
         Permission.REQUEST_SUBMIT: {Role.USER, Role.MANAGER, Role.ADMIN},
@@ -109,6 +116,22 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(can_view_request(self.user, requester_id=10))
         self.assertFalse(can_view_request(self.user, requester_id=99))
         self.assertTrue(can_view_request(self.manager, requester_id=99))
+
+    def test_location_fits_org(self):
+        self.assertTrue(location_fits_org(None, 1))
+        self.assertTrue(location_fits_org(1, 1))
+        self.assertFalse(location_fits_org(2, 1))
+
+    def test_location_management_scope(self):
+        admin = Principal(id=1, role=Role.ADMIN)
+        manager = Principal(id=2, role=Role.MANAGER, org_id=1)
+        self.assertTrue(can_manage_location(admin, None))
+        self.assertTrue(can_manage_location(admin, 2))
+        self.assertTrue(can_manage_location(manager, 1))
+        self.assertFalse(can_manage_location(manager, 2))
+        self.assertFalse(can_manage_location(manager, None))
+        self.assertFalse(can_manage_location(self.manager, None))  # no org
+        self.assertFalse(can_manage_location(self.user, 1))
 
 
 class MetadataTests(unittest.TestCase):
