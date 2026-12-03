@@ -1,0 +1,25 @@
+{% import "_macros.html" as m with context %}
+{% from "requests/_table.html" import request_table with context %}
+{% set filtered = q or status or (scopes|length > 1 and scope.value != "all") %}
+<div class="result-meta">
+  <span aria-live="polite">{{ page.total }} request{{ "" if page.total == 1 else "s" }}</span>
+  {% if filtered %}<a href="/requests">Clear filters</a>{% endif %}
+</div>
+{% if page.items %}
+  {% if scopes|length > 1 %}
+    {{ request_table(page.items, ["asset", "requester", "status", "assignee", "updated"], caption="Requests") }}
+  {% else %}
+    {{ request_table(page.items, ["asset", "status", "assignee", "updated"], caption="Your requests") }}
+  {% endif %}
+  {{ m.pager(page, request, "request") }}
+{% else %}
+  <div class="table-wrap">
+  {% if q %}
+    {{ m.empty("search", "No requests match", "Try different words, or search by number like #12.", "/requests", "Clear filters") }}
+  {% elif scopes|length == 1 %}
+    {{ m.empty("inbox", "No requests yet", "When something breaks or you need equipment, raise a request.", "/requests/new", "New request") }}
+  {% else %}
+    {{ m.empty("circle-check", "Nothing here", "No requests match these filters.", "/requests?status=any", "Show every status") }}
+  {% endif %}
+  </div>
+{% endif %}

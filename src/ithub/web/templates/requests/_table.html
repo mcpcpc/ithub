@@ -1,0 +1,50 @@
+{% import "_macros.html" as m with context %}
+{#
+  request_table(rows, cols, next_url)
+  cols: any of "age", "asset", "requester", "status", "assignee", "take", "updated".
+  The summary column (with #id and type) is always shown and is the row's one link.
+#}
+{% macro request_table(rows, cols, next_url="", caption="Requests") -%}
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">{{ caption }}</caption>
+    <thead>
+      <tr>
+        {% if "age" in cols %}<th scope="col" class="age">Age</th>{% endif %}
+        <th scope="col">Request</th>
+        {% if "asset" in cols %}<th scope="col">Asset</th>{% endif %}
+        {% if "requester" in cols %}<th scope="col">Requester</th>{% endif %}
+        {% if "status" in cols %}<th scope="col">Status</th>{% endif %}
+        {% if "assignee" in cols %}<th scope="col">Assignee</th>{% endif %}
+        {% if "updated" in cols %}<th scope="col">Updated</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr class="req-row">
+        {% if "age" in cols %}<td class="age c-age" data-label="">{{ m.age(r.created_at) }}</td>{% endif %}
+        <td class="title-cell c-title">
+          <a href="/requests/{{ r.id }}"><span class="id">#{{ r.id }}</span>{{ r.title }}</a>
+          <span class="cell-sub">{{ m.request_type(r.request_type) }}</span>
+        </td>
+        {% if "asset" in cols %}<td class="minor c-asset{{ ' empty-sm' if not r.asset }}" data-label="Asset">{{ m.asset_tag(r.asset) }}</td>{% endif %}
+        {% if "requester" in cols %}<td class="minor c-from" data-label="From">{{ r.requester.username }}</td>{% endif %}
+        {% if "status" in cols %}<td class="c-status">{{ m.request_status(r.status) }}</td>{% endif %}
+        {% if "assignee" in cols %}
+        <td class="minor c-assignee" data-label="">
+          {% if r.assignee %}
+            <span class="subtle">{{ "You" if current_user and r.assignee_id == current_user.id else r.assignee.username }}</span>
+          {% elif "take" in cols %}
+            {{ m.action_form("/requests/%d/assign" % r.id, "Take it", "btn btn-sm", fields={"assignee_id": "me", "next": next_url}, icon_name="hand") }}
+          {% else %}
+            <span class="muted">Unassigned</span>
+          {% endif %}
+        </td>
+        {% endif %}
+        {% if "updated" in cols %}<td class="minor c-age" data-label="Updated">{{ m.age(r.updated_at) }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}

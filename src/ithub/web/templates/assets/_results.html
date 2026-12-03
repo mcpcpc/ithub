@@ -1,0 +1,39 @@
+{% import "_macros.html" as m with context %}
+<div class="result-meta">
+  <span aria-live="polite">{{ page.total }} asset{{ "" if page.total == 1 else "s" }}{% if filtered %} match{{ "es" if page.total == 1 else "" }}{% endif %}</span>
+  {% if filtered %}<a href="/assets">Clear filters</a>{% endif %}
+</div>
+{% if page.items %}
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">Assets</caption>
+    <thead>
+      <tr><th scope="col">Asset tag</th><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Location</th><th scope="col">Org</th><th scope="col">Owner</th></tr>
+    </thead>
+    <tbody>
+      {% for a in page.items %}
+      <tr class="card-grid">
+        <td class="c-lead"><a class="tag" href="/assets/{{ a.id }}">{{ a.asset_tag }}</a></td>
+        <td class="c-line2">{{ a.name or "—" }}</td>
+        <td class="c-trail">{{ m.asset_status(a.status) }}</td>
+        <td class="hide-sm-cell">{{ a.location.name }}</td>
+        <td class="hide-sm-cell">{{ a.org.name }}</td>
+        <td class="hide-sm-cell">{{ a.owner.username if a.owner else "—" }}</td>
+        <td class="only-sm c-line3">{{ m.icon("map-pin", "icon icon-sm") }} {{ [a.location.name, a.org.name, a.owner.username if a.owner else ""]|select|join(" · ") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ m.pager(page, request, "asset") }}
+{% else %}
+<div class="table-wrap">
+  {% if filtered %}
+    {{ m.empty("search", "No assets match", "Try a shorter search or clear the filters.", "/assets", "Clear filters") }}
+  {% elif can(P.ASSET_WRITE) %}
+    {{ m.empty("laptop", "No assets yet", "Add the first asset to start tracking it.", "/assets/new", "New asset") }}
+  {% else %}
+    {{ m.empty("laptop", "No assets to show", "Assets in your org and assets assigned to you appear here.") }}
+  {% endif %}
+</div>
+{% endif %}

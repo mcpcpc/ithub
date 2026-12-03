@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}#{{ ticket.id }} {{ ticket.title }}{% endblock %}
+{% block content %}
+{% set is_staff = can(P.REQUEST_MANAGE) %}
+{% set is_requester = current_user.id == ticket.requester_id %}
+{% set closed = RequestStatus(ticket.status).is_terminal %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/requests">Requests</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">#{{ ticket.id }}</span></nav>
+<div class="page-header">
+  <div>
+    <h1>{{ ticket.title }}</h1>
+    <p class="lede">#{{ ticket.id }} · {{ request_type_label(ticket.request_type) }} request from {{ "you" if is_requester else ticket.requester.username }} · {{ ticket.created_at|since }}</p>
+  </div>
+</div>
+
+{% if errors.get("status") or errors.get("assignee_id") %}
+<div class="alert alert-error" role="alert" tabindex="-1" data-error-summary>{{ m.icon("triangle-alert") }}<p>{{ errors.get("status") or errors.get("assignee_id") }}</p></div>
+{% endif %}
+
+<div class="split">
+  <div>
+    <section class="panel" aria-label="Request details">
+      <div class="panel-body">
+        {% if ticket.description %}<div class="prose">{{ ticket.description }}</div>{% else %}<p class="muted">No details were added.</p>{% endif %}
+      </div>
+    </section>
+
+    {% include "requests/_comments.html" %}
+
+    <section class="section" aria-labelledby="history-heading">
+      <div class="section-head"><h2 id="history-heading">History</h2></div>
+      {{ m.history(history) }}
+    </section>
+  </div>
+
+  <aside class="panel" aria-label="Request properties and actions">
+    <div class="props-side">
+      {% set mine = ticket.assignee_id == current_user.id %}
+      <div class="callout">{{ m.icon("info") }}<p>
+        {%- if ticket.status == "open" -%}
+          {%- if mine %}Assigned to you. Start work when you pick it up.
+          {%- elif ticket.assignee %}Assigned to {{ ticket.assignee.username }}; work hasn't started yet.
+          {%- else %}Waiting for someone in IT to pick this up.{% endif -%}
+        {%- elif ticket.status == "in_progress" -%}
+          {%- if mine %}You're working on this.
+          {%- elif ticket.assignee %}{{ ticket.assignee.username }} is working on this.
+          {%- else %}IT is working on this.{% endif -%}
+        {%- elif ticket.status == "fulfilled" %}Done. If something is still wrong, raise a new request.
+        {%- elif ticket.status == "rejected" %}Closed without action. The conversation explains why.
+        {%- else %}Cancelled by the requester.{% endif -%}
+      </p></div>
+    </div>
+    <div class="props-side">
+      <dl class="props">
+        <dt>Status</dt><dd>{{ m.request_status(ticket.status) }}</dd>
+        <dt>Type</dt><dd>{{ m.request_type(ticket.request_type) }}</dd>
+        <dt>Asset</dt><dd>{{ m.asset_tag(ticket.asset) }}</dd>
+        {% if ticket.target_org or ticket.target_location %}
+        <dt>Move to</dt><dd>{{ [ticket.target_org.name if ticket.target_org else "", ticket.target_location.name if ticket.target_location else ""]|select|join(" · ") }}</dd>
+        {% endif %}
+        <dt>Requester</dt><dd>{{ ticket.requester.username }}</dd>
+        {% if not (is_staff and not closed) %}<dt>Assignee</dt><dd>{% if ticket.assignee %}{{ ticket.assignee.username }}{% else %}<span class="muted">Unassigned</span>{% endif %}</dd>{% endif %}
+        <dt>Opened</dt><dd>{{ m.when(ticket.created_at) }}</dd>
+        {% if ticket.resolved_at %}<dt>Closed</dt><dd>{{ m.when(ticket.resolved_at) }}</dd>{% endif %}
+      </dl>
+    </div>
+
+    {% if (is_staff and not closed) or transitions %}
+    <div class="props-side action-groups">
+      <h2 class="visually-hidden">Actions</h2>
+      {% set forward = transitions|selectattr("value", "in", ["in_progress", "fulfilled"])|list %}
+      {% set back = transitions|selectattr("value", "equalto", "open")|list %}
+      {% if forward or back %}
+      <div class="action-group">
+        {% for t in forward %}
+          {{ m.action_form("/requests/%d/status" % ticket.id, "Start work" if t.value == "in_progress" else "Mark fulfilled", "btn btn-primary btn-block", fields={"status": t.value}, icon_name="check" if t.value == "fulfilled" else "", form_cls="block-form") }}
+        {% endfor %}
+        {% for t in back %}{{ m.action_form("/requests/%d/status" % ticket.id, "Move back to open", "btn btn-block", fields={"status": "open"}, form_cls="block-form") }}{% endfor %}
+      </div>
+      {% endif %}
+
+      {% if is_staff and not closed %}
+      <form method="post" action="/requests/{{ ticket.id }}/assign" class="action-group">
+        {{ m.csrf() }}
+        <div class="group-head">
+          <label for="assignee_id" class="field-label">Assignee</label>
+          {% if ticket.assignee_id != current_user.id %}<button type="submit" form="assign-me" class="link-btn">Assign to me</button>{% endif %}
+        </div>
+        <div class="assign-row">
+          <select id="assignee_id" name="assignee_id">
+            <option value="">Unassigned</option>
+            {% for t in technicians %}<option value="{{ t.id }}"{% if ticket.assignee_id == t.id %} selected{% endif %}>{{ t.username }}{% if t.id == current_user.id %} (you){% endif %}</option>{% endfor %}
+          </select>
+          <button type="submit" class="btn">Assign</button>
+        </div>
+      </form>
+      <form id="assign-me" method="post" action="/requests/{{ ticket.id }}/assign" hidden>
+        {{ m.csrf() }}<input type="hidden" name="assignee_id" value="me">
+      </form>
+      {% endif %}
+
+      {% set closers = transitions|selectattr("value", "in", ["rejected", "cancelled"])|list %}
+      {% if closers %}
+      <div class="action-group closers">
+        {% for t in closers %}
+          {% if t.value == "rejected" %}
+            {{ m.action_form("/requests/%d/status" % ticket.id, "Reject request", "btn btn-danger btn-block", confirm="Reject #%d? It closes for good and the requester is notified. Add a comment first to explain why." % ticket.id, fields={"status": "rejected"}, form_cls="block-form") }}
+          {% else %}
+            {{ m.action_form("/requests/%d/status" % ticket.id, "Cancel request", "btn btn-danger btn-block", confirm="Cancel #%d? IT will stop working on it. You can raise a new request later." % ticket.id, fields={"status": "cancelled"}, form_cls="block-form") }}
+          {% endif %}
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

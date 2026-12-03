@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% set editing = asset is not none %}
+{% block title %}{{ "Edit " ~ asset.asset_tag if editing else "New asset" }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="/assets">Assets</a>{{ m.icon("chevron-right", "icon icon-sm") }}
+  {% if editing %}<a href="/assets/{{ asset.id }}">{{ asset.asset_tag }}</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">Edit</span>{% else %}<span aria-current="page">New</span>{% endif %}
+</nav>
+<div class="page-header">
+  <h1>{{ "Edit " ~ asset.asset_tag if editing else "New asset" }}</h1>
+</div>
+
+{% if errors.get("_conflict") %}
+<div class="alert alert-warning" role="alert" tabindex="-1" data-error-summary>
+  {{ m.icon("triangle-alert") }}
+  <div>
+    <p><strong>Someone else saved this asset while you were editing.</strong></p>
+    <p>Your changes are still in the form. Where the saved version differs, it's shown under the field. Review them, then save again to keep yours.</p>
+  </div>
+</div>
+{% endif %}
+{% set labels = {"asset_tag": "Asset tag", "name": "Name", "status": "Status", "org_id": "Assigned org", "location_id": "Installation location", "owner_id": "Owner"} %}
+{% for f in fields %}{% set _ = labels.update({"cf_" ~ f.key: f.label}) %}{% endfor %}
+{{ m.error_summary(errors, labels) }}
+
+<form method="post" action="{{ '/assets/%d/edit' % asset.id if editing else '/assets/new' }}" class="panel" novalidate>
+  {{ m.csrf() }}
+  {% if editing %}<input type="hidden" name="version" value="{{ values.get('version', asset.version) }}">{% endif %}
+
+  <div class="form-section">
+    <h2>Details</h2>
+    <p class="hint">The asset tag is the label on the device. It's unique and stored in upper case.</p>
+    <div class="form-grid">
+      {{ m.input("asset_tag", "Asset tag", values, errors, required=true, maxlength=64, placeholder="FIN-LAPTOP-1042", saved=saved, autofocus=not editing) }}
+      {{ m.input("name", "Name / model", values, errors, maxlength=200, placeholder="Latitude 7450 laptop", saved=saved) }}
+      {% set status_options = [] %}{% for st in statuses %}{% set _ = status_options.append((st.value, st.label)) %}{% endfor %}
+      {{ m.select("status", "Status", status_options, values, errors, required=true, saved=saved) }}
+      {% set owner_options = [] %}{% for u in owners %}{% set _ = owner_options.append((u.id, u.username ~ " — " ~ u.display_name ~ ("" if u.active else " (inactive)"))) %}{% endfor %}
+      {{ m.select("owner_id", "Owner", owner_options, values, errors, blank="Unassigned", saved=saved) }}
+      {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name ~ ("" if o.active else " (inactive)"))) %}{% endfor %}
+      {{ m.select("org_id", "Assigned org", org_options, values, errors, required=true, blank="Choose an org", saved=saved) }}
+      {% set location_options = [] %}{% for l in locations %}{% set _ = location_options.append((l.id, l.name ~ ("" if l.active else " (inactive)"))) %}{% endfor %}
+      {{ m.select("location_id", "Installation location", location_options, values, errors, required=true, blank="Choose a location", saved=saved) }}
+    </div>
+  </div>
+
+  <div class="form-section">
+    <h2>Metadata</h2>
+    {% if fields %}
+    <p class="hint">Fields defined by your administrators.</p>
+    <div class="form-grid">
+      {% for f in fields %}
+        {% set name = "cf_" ~ f.key %}
+        {% if f.field_type == FieldType.BOOLEAN %}
+          {{ m.checkbox(name, f.label, values, errors, saved=saved) }}
+        {% elif f.field_type == FieldType.CHOICE %}
+          {% set current = values.get(name, "") %}
+          {% set options = [] %}{% for c in f.choices %}{% set _ = options.append((c, c)) %}{% endfor %}
+          {% if current and current not in f.choices %}{% set _ = options.append((current, current ~ " (no longer offered)")) %}{% endif %}
+          {{ m.select(name, f.label, options, values, errors, required=f.required, blank="—", saved=saved) }}
+        {% elif f.field_type == FieldType.NUMBER %}
+          {{ m.input(name, f.label, values, errors, required=f.required, inputmode="decimal", saved=saved) }}
+        {% elif f.field_type == FieldType.DATE %}
+          {{ m.input(name, f.label, values, errors, type="date", required=f.required, saved=saved) }}
+        {% elif f.field_type == FieldType.MAC_ADDRESS %}
+          {{ m.input(name, f.label, values, errors, required=f.required, maxlength=17, hint="Any common format, e.g. 3C:22:FB:01:07:0D", saved=saved) }}
+        {% elif f.field_type == FieldType.IP_ADDRESS %}
+          {{ m.input(name, f.label, values, errors, required=f.required, maxlength=45, hint="IPv4 or IPv6", saved=saved) }}
+        {% else %}
+          {{ m.input(name, f.label, values, errors, required=f.required, maxlength=500, saved=saved) }}
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% elif can(P.FIELD_MANAGE) %}
+    <p class="hint">No metadata fields yet. <a href="/admin/fields/new">Define fields</a> such as MAC address or serial number.</p>
+    {% else %}
+    <p class="hint">No metadata fields have been defined yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{{ '/assets/%d' % asset.id if editing else '/assets' }}">Cancel</a>
+    <button type="submit" class="btn btn-primary">{{ "Save changes" if editing else "Create asset" }}</button>
+  </div>
+</form>
+{% endblock %}

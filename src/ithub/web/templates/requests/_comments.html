@@ -1,0 +1,28 @@
+{# The conversation; re-rendered as a whole by HTMX after posting. #}
+{% import "_macros.html" as m with context %}
+<section id="comments" class="section" aria-labelledby="comments-heading">
+  <div class="section-head"><h2 id="comments-heading">Conversation<span class="count">{{ comments|length }}</span></h2></div>
+  <div class="panel"><div class="panel-body">
+    {% for c in comments %}
+    <article class="comment">
+      <span class="avatar" aria-hidden="true">{{ m.initials(c.author) }}</span>
+      <div>
+        <p class="comment-head"><strong>{{ c.author.username }}</strong>{% if c.author.role in ("manager", "admin") %}<span class="staff">IT</span>{% endif %}{{ " " }}<time datetime="{{ c.created_at|iso }}" title="{{ c.created_at|dt }}">{{ c.created_at|since }}</time></p>
+        <div class="prose">{{ c.body }}</div>
+      </div>
+    </article>
+    {% else %}
+    <p class="muted">No messages yet. Comments are visible to the requester and to IT.</p>
+    {% endfor %}
+    <form class="composer" method="post" action="/requests/{{ ticket.id }}/comments"
+          hx-post="/requests/{{ ticket.id }}/comments" hx-target="#comments" hx-swap="outerHTML">
+      {{ m.csrf() }}
+      <label for="body" class="visually-hidden">Add a comment</label>
+      <textarea id="body" name="body" rows="3" maxlength="5000" placeholder="Write a comment…"{% if errors.get('body') %} aria-invalid="true" aria-describedby="body-error"{% endif %}>{{ body or "" }}</textarea>
+      <div class="composer-actions">
+        {% if errors.get("body") %}<span class="error-text" id="body-error">{{ m.icon("triangle-alert", "icon icon-sm") }}{{ errors["body"] }}</span>{% else %}<span class="hint">Visible to the requester and to IT.</span>{% endif %}
+        <button type="submit" class="btn">{{ m.icon("message-square") }}Comment</button>
+      </div>
+    </form>
+  </div></div>
+</section>

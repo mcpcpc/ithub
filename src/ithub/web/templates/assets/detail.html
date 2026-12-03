@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "requests/_table.html" import request_table with context %}
+{% block title %}{{ asset.asset_tag }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/assets">Assets</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ asset.asset_tag }}</span></nav>
+<div class="page-header">
+  <div>
+    <div class="record-title"><h1 class="tag">{{ asset.asset_tag }}</h1>{{ m.asset_status(asset.status) }}</div>
+    {% if asset.name %}<p class="lede">{{ asset.name }}</p>{% endif %}
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/requests/new?asset_id={{ asset.id }}">{{ m.icon("wrench") }}Raise a request</a>
+    {% if can(P.ASSET_WRITE) %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">{{ m.icon("pencil") }}Edit</a>{% endif %}
+  </div>
+</div>
+
+<div class="split">
+  <div>
+    <section class="panel" aria-labelledby="meta-heading">
+      <div class="panel-head"><h2 id="meta-heading">Metadata</h2></div>
+      <div class="panel-body">
+        {% set custom = asset.custom_fields or {} %}
+        {% set shown = fields|selectattr("key", "in", custom)|list %}
+        {% if shown %}
+        <dl class="meta-list">
+          {% for f in shown %}
+          <div>
+            <dt>{{ f.label }}{% if not f.active %}<span class="retired">retired field</span>{% endif %}</dt>
+            {% set v = custom[f.key] %}
+            <dd>{% if v is sameas true %}Yes{% elif v is sameas false %}No{% elif f.field_type in ("mac_address", "ip_address") %}<span class="mono">{{ v }}</span>{% else %}{{ v }}{% endif %}</dd>
+          </div>
+          {% endfor %}
+        </dl>
+        {% else %}
+        <p class="muted">No metadata recorded yet.{% if can(P.ASSET_WRITE) %} <a href="/assets/{{ asset.id }}/edit">Add details</a>{% endif %}</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="requests-heading">
+      <div class="section-head"><h2 id="requests-heading">Requests<span class="count">{{ requests|length }}</span></h2></div>
+      {% if requests %}
+        {{ request_table(requests, ["requester", "status", "updated"], caption="Requests for this asset") }}
+      {% else %}
+        <div class="table-wrap">{{ m.empty("clipboard-list", "No requests for this asset", "", "/requests/new?asset_id=%d" % asset.id, "Raise a request") }}</div>
+      {% endif %}
+    </section>
+
+    <section class="section" aria-labelledby="history-heading">
+      <div class="section-head"><h2 id="history-heading">History</h2></div>
+      {{ m.history(history) }}
+    </section>
+  </div>
+
+  <aside class="panel" aria-label="Asset properties">
+    <div class="props-side">
+      <dl class="props">
+        <dt>Location</dt>
+        <dd>{{ asset.location.name }}{% if not asset.location.active %} <span class="chip">Inactive</span>{% endif %}
+          {% set where = [asset.location.site, asset.location.building, asset.location.room]|select|join(" · ") %}
+          {% if where %}<span class="cell-sub">{{ where }}</span>{% endif %}</dd>
+        <dt>Org</dt><dd>{{ asset.org.name }} <span class="muted">{{ asset.org.code }}</span></dd>
+        <dt>Owner</dt><dd>{% if asset.owner %}{{ asset.owner.display_name }}<span class="cell-sub">{{ asset.owner.username }}</span>{% else %}<span class="muted">Unassigned</span>{% endif %}</dd>
+      </dl>
+    </div>
+    <div class="props-side">
+      <dl class="props">
+        <dt>Created</dt><dd>{{ m.when(asset.created_at) }}</dd>
+        <dt>Updated</dt><dd>{{ m.when(asset.updated_at) }}</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}

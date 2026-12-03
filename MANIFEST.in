@@ -1,0 +1,3 @@
+include LICENSE README.md
+recursive-include src/ithub/web/templates *.html
+recursive-include src/ithub/web/static *

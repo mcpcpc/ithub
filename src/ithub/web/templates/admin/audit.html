@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Audit log</h1>
+    <p class="lede">Every change, who made it and when. Newest first.</p>
+  </div>
+</div>
+<nav class="tabs" aria-label="Record types">
+  <a href="/admin/audit"{% if not entity_type %} aria-current="page"{% endif %}>Everything</a>
+  {% for key, label in entity_types.items() %}
+  <a href="/admin/audit?entity_type={{ key }}"{% if entity_type == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if items %}
+<div class="panel audit-panel"><div class="panel-body">{{ m.history(items) }}</div></div>
+{{ m.pager(page, request, "entry", "entries") }}
+{% else %}
+<div class="table-wrap">{{ m.empty("history", "Nothing recorded yet", "Changes appear here a moment after they're saved.") }}</div>
+{% endif %}
+{% endblock %}

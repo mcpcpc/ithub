@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ithub"
+description = "IT asset management system"
+readme = "README.md"
+license = {file = "LICENSE"}
+dynamic = ["version"]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi~=0.165.0",
+    "uvicorn[standard]~=0.55.0",
+    "sqlalchemy~=2.1",
+    "alembic~=1.20",
+    "pydantic-settings~=2.16",
+    "jinja2~=3.1",
+    "python-multipart~=0.0.34",
+    "argon2-cffi~=25.1",
+    "itsdangerous~=2.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "black==26.10.1",
+    "ruff==0.17.6",
+    "coverage==7.18.0",
+    "httpx2==2.17.0",
+]
+
+[project.scripts]
+ithub = "ithub.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "ithub.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ithub = ["web/templates/**/*.html", "web/static/*", "web/static/fonts/*"]
+
+[tool.black]
+target-version = ["py312"]
+extend-exclude = "venv"
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.coverage.run]
+source = ["src/ithub"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true

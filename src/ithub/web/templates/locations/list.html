@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Locations{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Installation locations</h1>
+    <p class="lede">The list technicians pick from when placing an asset. Deactivated locations stay on existing assets.</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="/locations/new">{{ m.icon("plus") }}Add location</a></div>
+</div>
+{% if locations %}
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">Installation locations</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Site</th><th scope="col">Building</th><th scope="col">Room</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for l in locations %}
+      <tr>
+        <td class="title-cell"><a href="/locations/{{ l.id }}/edit">{{ l.name }}</a> {{ m.inactive(l.active) }}</td>
+        <td class="minor" data-label="Site">{{ l.site or "—" }}</td>
+        <td class="minor" data-label="Building">{{ l.building or "—" }}</td>
+        <td class="minor" data-label="Room">{{ l.room or "—" }}</td>
+        <td class="actions-cell">
+          {% if l.active %}
+            {{ m.action_form("/locations/%d/active" % l.id, "Deactivate", "btn btn-ghost btn-sm", confirm="Deactivate " ~ l.name ~ "? It disappears from the location list for new assets. Assets already there keep it.") }}
+          {% else %}
+            {{ m.action_form("/locations/%d/active" % l.id, "Reactivate", "btn btn-sm", fields={"active": "on"}) }}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="table-wrap">{{ m.empty("map-pin", "No locations yet", "Add the sites, floors and rooms where assets are installed.", "/locations/new", "Add location") }}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Requests{% endblock %}
+{% block content %}
+{% set scope_labels = {"all": "All requests", "mine": "Raised by me", "assigned": "Assigned to me", "unassigned": "Unassigned"} %}
+<div class="page-header">
+  <div>
+    <h1>Requests</h1>
+    <p class="lede">{{ "Search and filter every request." if scopes|length > 1 else "Requests you've raised." }}</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="/requests/new">{{ m.icon("plus") }}New request</a></div>
+</div>
+
+<form class="toolbar" role="search" method="get" action="/requests"
+      hx-get="/requests" hx-target="#request-results" hx-push-url="true"
+      hx-trigger="input delay:250ms, change, submit">
+  <div class="field search-field">
+    <label for="q" class="visually-hidden">Search requests</label>
+    {{ m.icon("search") }}
+    <input type="search" id="q" name="q" value="{{ q }}" placeholder="Search summaries, details or #number" autocomplete="off">
+  </div>
+  <button type="button" class="btn filters-toggle" data-filters-toggle aria-expanded="false" aria-controls="request-filters">{{ m.icon("sliders-horizontal") }}Filters</button>
+  <div class="filters" id="request-filters">
+    {% if scopes|length > 1 %}
+    <div class="field">
+      <label for="scope" class="visually-hidden">Show</label>
+      <select id="scope" name="scope"{% if scope.value != "all" %} data-active{% endif %}>
+        {% for s in scopes %}<option value="{{ s.value }}"{% if scope == s %} selected{% endif %}>{{ scope_labels[s.value] }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="field">
+      <label for="status" class="visually-hidden">Status</label>
+      <select id="status" name="status"{% if status %} data-active{% endif %}>
+        <option value=""{% if status == "" %} selected{% endif %}>Still open</option>
+        <option value="any"{% if status == "any" %} selected{% endif %}>Any status</option>
+        {% for s in statuses %}<option value="{{ s.value }}"{% if status == s.value %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <noscript><button type="submit" class="btn">Search</button></noscript>
+</form>
+
+<div id="request-results">
+  {% include "requests/_results.html" %}
+</div>
+{% endblock %}

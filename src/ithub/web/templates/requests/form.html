@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}New request{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/requests">Requests</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">New</span></nav>
+<div class="narrow">
+  <div class="page-header">
+    <div>
+      <h1>New request</h1>
+      <p class="lede">Tell IT what you need. You'll see updates and replies on the request.</p>
+    </div>
+  </div>
+  {{ m.error_summary(errors, {"request_type": "Type", "asset_id": "Asset", "title": "Summary", "description": "Details", "target": "Transfer", "target_org_id": "Move to org", "target_location_id": "Move to location"}) }}
+
+  <form method="post" action="/requests/new" class="panel" novalidate>
+    {{ m.csrf() }}
+    <div class="form-section">
+      {% set type_options = [] %}{% for t in types %}{% set _ = type_options.append((t.value, t.label)) %}{% endfor %}
+      {{ m.select("request_type", "What do you need?", type_options, values, errors, required=true) }}
+
+      <div class="field">
+        <label for="asset_id">Asset tag</label>
+        <input id="asset_id" name="asset_tag" type="text" list="asset-suggestions" value="{{ values.get('asset_tag', '') }}" maxlength="64"
+          autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. FIN-LAPTOP-1001"
+          aria-describedby="asset_id-hint{% if errors.get('asset_id') %} asset_id-error{% endif %}"{% if errors.get('asset_id') %} aria-invalid="true"{% endif %}>
+        <datalist id="asset-suggestions">
+          {% for a in suggested_assets %}<option value="{{ a.asset_tag }}">{{ a.name }}</option>{% endfor %}
+        </datalist>
+        <span class="hint" id="asset_id-hint">Needed for repairs, transfers and returns. It's on the label on the device.</span>
+        {% if errors.get("asset_id") %}<span class="error-text" id="asset_id-error">{{ m.icon("triangle-alert", "icon icon-sm") }}{{ errors["asset_id"] }}</span>{% endif %}
+      </div>
+
+      {{ m.input("title", "Summary", values, errors, required=true, maxlength=200, placeholder="e.g. Laptop fan is loud and the battery drains fast") }}
+      {{ m.textarea("description", "Details", values, errors, rows=5, maxlength=5000, hint="What happens, since when, and anything you've tried.") }}
+
+      <fieldset class="transfer-only">
+        <legend class="field-label">Where should it go?</legend>
+        <p class="hint">Pick a new org, a new location, or both.</p>
+        <div class="form-grid">
+          {% set org_options = [] %}{% for o in orgs %}{% set _ = org_options.append((o.id, o.name)) %}{% endfor %}
+          {{ m.select("target_org_id", "Move to org", org_options, values, errors, blank="Keep current org") }}
+          {% set loc_options = [] %}{% for l in locations %}{% set _ = loc_options.append((l.id, l.name)) %}{% endfor %}
+          {{ m.select("target_location_id", "Move to location", loc_options, values, errors, blank="Keep current location") }}
+        </div>
+        {% if errors.get("target") %}<span class="error-text" id="target">{{ m.icon("triangle-alert", "icon icon-sm") }}{{ errors["target"] }}</span>{% endif %}
+      </fieldset>
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/requests">Cancel</a>
+      <button type="submit" class="btn btn-primary">Submit request</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
