@@ -66,6 +66,21 @@ All settings are environment variables:
 | `ITHUB_DISPATCH_INTERVAL` | `1.0` | Seconds between outbox delivery runs |
 | `ITHUB_PAGE_SIZE` | `50` | Rows per page in lists |
 
+## CI/CD
+
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`. It has two jobs:
+  - black, ruff, and the test suite with coverage, on Python 3.12, 3.13 and 3.14
+  - a Docker smoke test: it builds the image with `docker compose`, waits for `/healthz`, creates an admin through the CLI, and checks that the sign-in page renders
+- **CD** (`.github/workflows/release.yml`) runs only when you **publish a GitHub release**. It re-runs CI, then checks that the release tag matches `__version__` in `src/ithub/__init__.py`, so `1.2.0` must be tagged `v1.2.0`. It then pushes a multi-arch image (amd64 and arm64) to GitHub Container Registry as `ghcr.io/<owner>/ithub:<version>` and `:<major>.<minor>`, plus `:latest` for releases that aren't prereleases.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly update PRs for the Python dependencies, the pinned GitHub Actions and the Docker base image. The vendored front-end files (htmx, Inter, JetBrains Mono, Lucide icons) aren't covered and are updated by hand.
+
+To cut a release:
+1. Bump `__version__` and merge it to `main`.
+2. Create a release on GitHub with the tag `v<version>`.
+3. Wait for the "Release" workflow to finish.
+
+The first push creates the package on GHCR, where it is private by default; change its visibility under the package settings if needed.
+
 ## Local development
 
 Requires Python 3.12+.
