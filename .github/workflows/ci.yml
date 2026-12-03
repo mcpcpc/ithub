@@ -1,8 +1,8 @@
 name: CI
 
+# Only pull requests need CI: the main ruleset requires a PR with these checks
+# passing, and the release workflow re-runs CI on the tagged commit.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
   # Re-run by the release workflow before anything is published.
