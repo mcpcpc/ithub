@@ -1,7 +1,10 @@
 {% import "_macros.html" as m with context %}
 <div class="result-meta">
   <span aria-live="polite">{{ page.total }} asset{{ "" if page.total == 1 else "s" }}{% if filtered %} match{{ "es" if page.total == 1 else "" }}{% endif %}</span>
-  {% if filtered %}<a href="/assets">Clear filters</a>{% endif %}
+  <span class="result-links">
+    {%- if filtered %}<a href="/assets">Clear filters</a>{% endif %}
+    {%- if can(P.ASSET_EXPORT) and page.total %}<a href="/assets/export.csv{{ '?' ~ request.url.query if request.url.query }}" download>{{ m.icon("download", "icon icon-sm") }}Export CSV</a>{% endif -%}
+  </span>
 </div>
 {% if page.items %}
 <div class="table-wrap">

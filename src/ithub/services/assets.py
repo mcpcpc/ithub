@@ -1,6 +1,6 @@
 """Asset records: search, create, update and history."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,6 +13,7 @@ from ithub.db.models import Asset, AuditLogEntry, Location, Org, User
 from ithub.domain.assets import AssetStatus, normalize_asset_tag, validate_asset_tag
 from ithub.domain.events import AssetCreated, AssetUpdated
 from ithub.domain.metadata import (
+    FieldDefinition,
     MetadataValidationError,
     merge_custom_fields,
     normalize_mac,
@@ -63,7 +64,7 @@ class AssetFilters:
 
 def _snapshot(asset: Asset) -> dict[str, Any]:
     """Flatten an asset into comparable values for change tracking."""
-    values = {
+    core = {
         "asset_tag": asset.asset_tag,
         "name": asset.name,
         "status": asset.status,
@@ -71,7 +72,13 @@ def _snapshot(asset: Asset) -> dict[str, Any]:
         "location_id": asset.location_id,
         "owner_id": asset.owner_id,
     }
-    for key, value in (asset.custom_fields or {}).items():
+    return _flatten(core, asset.custom_fields or {})
+
+
+def _flatten(core: Mapping[str, Any], custom: Mapping[str, Any]) -> dict[str, Any]:
+    """Combine core values and ``custom.<key>`` values into one comparable dict."""
+    values = dict(core)
+    for key, value in custom.items():
         values[f"custom.{key}"] = value
     return values
 
@@ -80,18 +87,38 @@ class AssetService:
     """All asset operations, enforcing RBAC and org-scoped visibility."""
 
     def __init__(
-        self, session: Session, principal: Principal, *, page_size: int = 50
+        self,
+        session: Session,
+        principal: Principal,
+        *,
+        page_size: int = 50,
+        definitions: Sequence[FieldDefinition] | None = None,
     ) -> None:
+        """``definitions`` fixes the metadata fields to validate against.
+
+        Bulk operations pass them so they are read once; by default they are
+        read afresh for every validation.
+        """
         self._session = session
         self._principal = principal
         self._page_size = page_size
         self._fields = MetadataFieldService(session, principal)
+        self._definitions = list(definitions) if definitions is not None else None
 
     # Queries --------------------------------------------------------------
 
     def search(self, filters: AssetFilters, page: int = 1) -> Page[Asset]:
         """Return one page of visible assets matching ``filters``, ordered by tag."""
         require(self._principal, Permission.ASSET_VIEW)
+        return paginate(self._session, self._filtered(filters), page, self._page_size)
+
+    def matching(self, filters: AssetFilters) -> list[Asset]:
+        """Return every visible asset matching ``filters``, ordered by tag."""
+        require(self._principal, Permission.ASSET_VIEW)
+        return list(self._session.scalars(self._filtered(filters)).unique())
+
+    def _filtered(self, filters: AssetFilters):
+        """Build the ordered query for visible assets matching ``filters``."""
         query = self._visible(select(Asset)).order_by(Asset.asset_tag)
         if term := filters.q.strip().casefold():
             values = func.json_each(Asset.custom_fields).table_valued("value")
@@ -120,7 +147,7 @@ class AssetService:
             query = query.where(Asset.status == filters.status)
         if filters.owner_id is not None:
             query = query.where(Asset.owner_id == filters.owner_id)
-        return paginate(self._session, query, page, self._page_size)
+        return query
 
     def owned_by_me(self) -> list[Asset]:
         """Return assets whose owner is the current principal."""
@@ -189,52 +216,27 @@ class AssetService:
 
     def create(self, data: AssetInput) -> Asset:
         """Create an asset after validating every field."""
-        require(self._principal, Permission.ASSET_WRITE)
-        values, custom = self._validate(data, current=None)
-        asset = Asset(**values, custom_fields=custom)
-        self._session.add(asset)
         try:
+            asset = self.prepare_create(data)
             self._session.flush()
+            self.record_created(asset)
+            self._session.commit()
         except IntegrityError:
             self._session.rollback()
             raise ValidationError(
                 {"asset_tag": "Another asset already uses this tag."}
             ) from None
-        record_event(
-            self._session,
-            AssetCreated(
-                entity_id=asset.id,
-                actor_id=self._principal.id,
-                changes=_snapshot(asset),
-            ),
-        )
-        self._session.commit()
         return asset
 
     def update(
         self, asset_id: int, data: AssetInput, *, expected_version: int
     ) -> Asset:
         """Update an asset, rejecting the edit if someone else saved it first."""
-        require(self._principal, Permission.ASSET_WRITE)
-        asset = self.get(asset_id)
-        if asset.version != expected_version:
-            raise ConflictError(
-                "This asset was changed by someone else. Reload and try again."
-            )
-        values, custom = self._validate(data, current=asset)
-        before = _snapshot(asset)
-        for name, value in values.items():
-            setattr(asset, name, value)
-        asset.custom_fields = custom
-        changes = diff(before, _snapshot(asset))
-        if not changes:
-            return asset
-        record_event(
-            self._session,
-            AssetUpdated(
-                entity_id=asset.id, actor_id=self._principal.id, changes=changes
-            ),
+        asset, changed = self.stage_update(
+            asset_id, data, expected_version=expected_version
         )
+        if not changed:
+            return asset
         try:
             self._session.commit()
         except StaleDataError:
@@ -249,7 +251,68 @@ class AssetService:
             ) from None
         return asset
 
+    def prepare_create(self, data: AssetInput) -> Asset:
+        """Validate a new asset and add it to the session without flushing.
+
+        Lets a bulk import stage many assets and write them in one flush.
+        After flushing, call ``record_created``; then the caller commits or
+        rolls back. A tag taken concurrently raises ``IntegrityError`` on flush.
+        """
+        require(self._principal, Permission.ASSET_WRITE)
+        values, custom = self._validate(data, current=None)
+        asset = Asset(**values, custom_fields=custom)
+        self._session.add(asset)
+        return asset
+
+    def record_created(self, asset: Asset) -> None:
+        """Record the creation event of a flushed asset from ``prepare_create``."""
+        record_event(
+            self._session,
+            AssetCreated(
+                entity_id=asset.id,
+                actor_id=self._principal.id,
+                changes=_snapshot(asset),
+            ),
+        )
+
+    def stage_update(
+        self, asset_id: int, data: AssetInput, *, expected_version: int | None
+    ) -> tuple[Asset, bool]:
+        """Validate and apply an edit plus its event without committing.
+
+        Returns the asset and whether anything changed; an unchanged asset is
+        left untouched. ``expected_version`` None skips the version check. The
+        caller commits or rolls back.
+        """
+        require(self._principal, Permission.ASSET_WRITE)
+        asset = self.get(asset_id)
+        if expected_version is not None and asset.version != expected_version:
+            raise ConflictError(
+                "This asset was changed by someone else. Reload and try again."
+            )
+        values, custom = self._validate(data, current=asset)
+        changes = diff(_snapshot(asset), _flatten(values, custom))
+        if not changes:
+            return asset, False
+        for name, value in values.items():
+            setattr(asset, name, value)
+        asset.custom_fields = custom
+        record_event(
+            self._session,
+            AssetUpdated(
+                entity_id=asset.id, actor_id=self._principal.id, changes=changes
+            ),
+        )
+        return asset, True
+
     # Validation -----------------------------------------------------------
+
+    def validate(self, data: AssetInput, *, current: Asset | None) -> None:
+        """Raise ValidationError when ``data`` is not a valid asset; saves nothing.
+
+        ``current`` is the asset being edited, or None for a new one.
+        """
+        self._validate(data, current=current)
 
     def _validate(
         self, data: AssetInput, *, current: Asset | None
@@ -288,7 +351,7 @@ class AssetService:
                 errors["location_id"] = "Pick a location in this org, or a shared one."
 
         name = text_field(errors, "name", data.name, max_length=200)
-        definitions = self._fields.active_definitions()
+        definitions = self._active_definitions()
         custom: dict[str, Any] = {}
         try:
             validated = validate_values(
@@ -317,6 +380,12 @@ class AssetService:
             "owner_id": data.owner_id,
         }
         return values, custom
+
+    def _active_definitions(self) -> list[FieldDefinition]:
+        """Return the fixed definitions, or read the active ones."""
+        if self._definitions is not None:
+            return self._definitions
+        return self._fields.active_definitions()
 
     def _check_reference(
         self,

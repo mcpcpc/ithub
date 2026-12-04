@@ -3,6 +3,7 @@
 from typing import Annotated
 
 from fastapi import Depends, Path, Request
+from starlette.datastructures import UploadFile
 
 from ithub.domain.metadata import parse_choices
 
@@ -20,6 +21,26 @@ async def read_form(request: Request) -> dict[str, str]:
 
 
 FormData = Annotated[dict[str, str], Depends(read_form)]
+
+UPLOAD_FIELD = "file"
+
+
+async def read_upload(request: Request) -> bytes | None:
+    """Return the bytes of the file chosen in the ``file`` field, or None.
+
+    The request body limit (see ``BodySizeLimitMiddleware``) caps its size.
+    """
+    form = await request.form()
+    upload = form.get(UPLOAD_FIELD)
+    if not isinstance(upload, UploadFile):
+        return None
+    try:
+        return await upload.read() if upload.filename else None
+    finally:
+        await upload.close()
+
+
+UploadedFile = Annotated[bytes | None, Depends(read_upload)]
 
 
 def optional_int(value: str | None) -> int | None:

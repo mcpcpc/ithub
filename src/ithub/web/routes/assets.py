@@ -12,6 +12,7 @@ from ithub.db.models import Asset
 from ithub.domain.assets import AssetStatus
 from ithub.domain.metadata import FieldType
 from ithub.domain.roles import Permission, Principal
+from ithub.services.asset_csv import AssetCsvService, ImportResult
 from ithub.services.assets import (
     CUSTOM_FIELD_PREFIX,
     AssetFilters,
@@ -25,7 +26,14 @@ from ithub.services.metadata_fields import MetadataFieldService
 from ithub.services.orgs import OrgService
 from ithub.services.requests import RequestService
 from ithub.services.users import UserService
-from ithub.web.forms import FormData, RecordId, optional_int, page_number
+from ithub.timeutil import utcnow
+from ithub.web.forms import (
+    FormData,
+    RecordId,
+    UploadedFile,
+    optional_int,
+    page_number,
+)
 from ithub.web.presenters import present_history
 from ithub.web.templating import flash, is_htmx, render
 
@@ -238,6 +246,76 @@ def create_asset(
         return render(request, "assets/form.html", context, status_code=422)
     flash(request, f"Asset {asset.asset_tag} created.")
     return RedirectResponse(f"/assets/{asset.id}", status_code=303)
+
+
+@router.get("/export.csv")
+def export_assets(
+    request: Request, db: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Download the assets matching the list's filters as CSV."""
+    content = AssetCsvService(db, principal).export(_filters(request))
+    filename = f"assets-{utcnow():%Y-%m-%d}.csv"
+    return Response(
+        content.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _import_context(
+    db: Session,
+    principal: Principal,
+    result: ImportResult | None = None,
+    *,
+    checked: bool = False,
+) -> dict[str, Any]:
+    return {
+        "fields": MetadataFieldService(db, principal).list(),
+        "statuses": list(AssetStatus),
+        "result": result,
+        "checked": checked,
+    }
+
+
+@router.get("/import")
+def import_assets_page(
+    request: Request, db: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Show the CSV import form and the columns it accepts."""
+    require(principal, Permission.ASSET_WRITE)
+    return render(request, "assets/import.html", _import_context(db, principal))
+
+
+@router.post("/import")
+def import_assets(
+    request: Request,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    form: FormData,
+    upload: UploadedFile,
+) -> Response:
+    """Check or import an uploaded CSV; nothing is saved unless every row is valid."""
+    require(principal, Permission.ASSET_WRITE)
+    if upload is None:
+        context = _import_context(db, principal)
+        context["missing_file"] = True
+        return render(request, "assets/import.html", context, status_code=422)
+    checking = form.get("mode") == "check"
+    result = AssetCsvService(db, principal).import_csv(upload, dry_run=checking)
+    if result.applied:
+        flash(
+            request,
+            f"Import finished: {result.created} created, {result.updated} updated, "
+            f"{result.unchanged} unchanged.",
+        )
+        return RedirectResponse("/assets", status_code=303)
+    context = _import_context(db, principal, result, checked=checking)
+    return render(
+        request,
+        "assets/import.html",
+        context,
+        status_code=200 if result.ok else 422,
+    )
 
 
 @router.get("/{asset_id}")
