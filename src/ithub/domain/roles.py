@@ -30,6 +30,7 @@ class Permission(StrEnum):
     ASSET_VIEW = "asset:view"
     ASSET_VIEW_ALL = "asset:view_all"
     ASSET_WRITE = "asset:write"
+    ASSET_EXPORT = "asset:export"
     LOCATION_MANAGE = "location:manage"
     LOCATION_MANAGE_ALL = "location:manage_all"
     ORG_MANAGE = "org:manage"
@@ -45,6 +46,7 @@ _USER_PERMISSIONS = frozenset({Permission.ASSET_VIEW, Permission.REQUEST_SUBMIT}
 _MANAGER_PERMISSIONS = _USER_PERMISSIONS | {
     Permission.ASSET_VIEW_ALL,
     Permission.ASSET_WRITE,
+    Permission.ASSET_EXPORT,
     Permission.LOCATION_MANAGE,
     Permission.REQUEST_MANAGE,
     Permission.AUDIT_VIEW,

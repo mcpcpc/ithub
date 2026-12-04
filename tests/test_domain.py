@@ -54,6 +54,7 @@ class PermissionMatrixTests(unittest.TestCase):
         Permission.ASSET_VIEW: {Role.USER, Role.MANAGER, Role.ADMIN},
         Permission.ASSET_VIEW_ALL: {Role.MANAGER, Role.ADMIN},
         Permission.ASSET_WRITE: {Role.MANAGER, Role.ADMIN},
+        Permission.ASSET_EXPORT: {Role.MANAGER, Role.ADMIN},
         Permission.LOCATION_MANAGE: {Role.MANAGER, Role.ADMIN},
         Permission.LOCATION_MANAGE_ALL: {Role.ADMIN},
         Permission.ORG_MANAGE: {Role.ADMIN},

@@ -256,6 +256,14 @@ select {
   background-repeat: no-repeat; background-position: right 10px center;
 }
 input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
+input[type="file"] { font-size: 13px; color: var(--ink-2); max-width: 100%; }
+input[type="file"]::file-selector-button {
+  height: 32px; padding: 0 12px; margin-right: 10px; border-radius: var(--radius); border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+}
+input[type="file"]:hover::file-selector-button { background: var(--surface-hover); }
+input[type="file"][aria-invalid="true"]::file-selector-button { border-color: var(--danger); }
 input:hover, select:hover, textarea:hover { border-color: #6f7580; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgb(79 70 229 / 0.18); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -339,6 +347,13 @@ a.tag:hover { text-decoration-color: var(--ink); }
 .only-sm { display: none; }
 .filters-toggle { display: none; }
 .result-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--ink-3); font-size: 12.5px; margin: 4px 2px 8px; }
+.result-links { display: flex; gap: 16px; }
+.result-links a { display: inline-flex; align-items: center; gap: 4px; }
+.import-problems { margin-bottom: 16px; }
+.import-more { margin: -8px 2px 16px; }
+.import-help { margin-top: 16px; }
+.import-help .props { margin-top: 16px; }
+.props .tag { overflow-wrap: anywhere; }
 
 /* ---------- Tables ---------- */
 

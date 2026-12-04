@@ -3,6 +3,7 @@
 IT asset management and request tracking for medium-to-large organizations.
 
 - **Assets**: a unique asset tag, assigned org, installation location, owner, status, and admin-defined metadata (MAC address, serial number, and so on). Edits use optimistic locking, so two technicians can't silently overwrite each other.
+- **CSV import and export**: managers and administrators download the asset list (with its current filters) as CSV, edit it in a spreadsheet, and import it back to create or update many assets at once.
 - **Requests**: users raise new-asset, repair, transfer, return or other requests. IT staff assign them, work them (open → in progress → fulfilled / rejected) and discuss them in comments.
 - **RBAC**: administrator, manager (IT technician) and user roles. Regular users only see assets in their own org (or assigned to them) and only their own requests.
 - **Event-driven**: every change emits a domain event through a transactional outbox. Handlers build the audit log and send notifications.
@@ -17,6 +18,7 @@ Technicians land on the request queue (oldest first, one-click "Take it"). The h
 |---|:-:|:-:|:-:|
 | View assets | own org + assets they own | all | all |
 | Create / edit / retire assets, fill in metadata values | | ✓ | ✓ |
+| Import and export assets as CSV | | ✓ | ✓ |
 | Maintain installation locations | | own org's | all, including shared |
 | Manage orgs | | | ✓ |
 | Define metadata fields | | | ✓ |
@@ -26,6 +28,29 @@ Technicians land on the request queue (oldest first, one-click "Take it"). The h
 | Browse the audit log | history of assets they can see | ✓ | ✓ |
 
 Records a user may not see return **404**, not 403, so their existence isn't revealed.
+
+## CSV import and export
+
+**Export**: on the Assets page, *Export CSV* downloads every asset matching the current search and filters. The file is UTF-8 with a byte order mark, so Excel shows accented characters correctly.
+
+**Import**: *Assets → Import* takes a CSV with one asset per row. The first row names the columns:
+
+| Column | Contains |
+|---|---|
+| `asset_tag` | Always needed. A row with an existing tag updates that asset; any other tag creates one. Tags can't be renamed by import. |
+| `name` | Name or model |
+| `status` | `in_stock`, `deployed`, `in_repair` or `retired` (the labels shown in the app work too) |
+| `org` | The org's code or name |
+| `location` | A location's name, from the asset's org or a shared one |
+| `owner` | The owner's username, or empty for none |
+| `version` | Written by the export. If the asset has changed since, the row is refused, so an old export can't overwrite someone's newer edit. Empty it to skip the check. |
+| `<field key>` | One column per active metadata field, named by its key. Yes/no fields take `yes` or `no`. |
+
+- New assets need `status`, `org` and `location`. When updating, a column left out of the file keeps its current values, and an empty cell clears the value.
+- Every row is checked with the asset form's rules. If any row has a problem, nothing is saved and the page lists each problem by line and column. *Check file* runs the same checks and reports what would be created and updated, without saving anything.
+- Each created or updated asset gets its usual audit history entry, attributed to whoever imported the file.
+- Files may be comma- or semicolon-separated, and must be UTF-8 and at most 1 MB (about 5,000 assets); split bigger ones.
+- On export, text starting with `=`, `+`, `-` or `@` gets a leading `'`, so spreadsheets don't run it as a formula. Import removes the `'` again.
 
 ## Run with Docker
 
@@ -158,4 +183,4 @@ tests/          unittest suites; tests/fixtures/ has fakes and fake data
 
 ## Not included yet
 
-These are possible next steps: a JSON REST API with API tokens, CSV import/export, SSO (OIDC/LDAP: authentication sits behind `AuthService` and `PasswordHasher`), email/Teams notifiers, and login rate limiting.
+These are possible next steps: a JSON REST API with API tokens, SSO (OIDC/LDAP: authentication sits behind `AuthService` and `PasswordHasher`), email/Teams notifiers, and login rate limiting.

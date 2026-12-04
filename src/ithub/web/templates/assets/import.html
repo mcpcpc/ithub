@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Import assets{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/assets">Assets</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">Import</span></nav>
+<div class="narrow">
+  <div class="page-header">
+    <div>
+      <h1>Import assets</h1>
+      <p class="lede">Add or update many assets at once from a CSV file.</p>
+    </div>
+  </div>
+
+  {% if missing_file %}
+  <div class="alert alert-error" role="alert" tabindex="-1" data-error-summary>
+    {{ m.icon("triangle-alert") }}
+    <div><p><strong>Choose a CSV file to upload.</strong></p></div>
+  </div>
+  {% elif result and not result.ok %}
+  {% set shown = result.problems[:100] %}
+  <div class="alert alert-error" role="alert" tabindex="-1" data-error-summary>
+    {{ m.icon("triangle-alert") }}
+    <div>
+      <p><strong>Nothing was imported. Fix {{ "this problem" if result.problems|length == 1 else result.problems|length ~ " problems" }} in the file, then upload it again.</strong></p>
+    </div>
+  </div>
+  <div class="table-wrap import-problems">
+    <table class="table">
+      <caption class="visually-hidden">Problems in the file</caption>
+      <thead><tr><th scope="col">Line</th><th scope="col">Column</th><th scope="col">Problem</th></tr></thead>
+      <tbody>
+        {% for p in shown %}
+        <tr><td class="num">{{ p.line or "—" }}</td><td>{% if p.column %}<span class="tag">{{ p.column }}</span>{% else %}—{% endif %}</td><td class="wrap">{{ p.message }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if result.problems|length > shown|length %}<p class="hint import-more">And {{ result.problems|length - shown|length }} more. Fix these and check the file again.</p>{% endif %}
+  {% elif result and checked %}
+  <div class="alert alert-success" role="status">
+    {{ m.icon("circle-check") }}
+    <div>
+      <p><strong>The file is ready to import.</strong></p>
+      <p>It would create {{ result.created }}, update {{ result.updated }} and leave {{ result.unchanged }} unchanged. Choose the file again and select Import to save it.</p>
+    </div>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/assets/import" enctype="multipart/form-data" class="panel" novalidate>
+    {{ m.csrf() }}
+    <div class="form-section">
+      <p class="hint">Nothing is saved unless every row is valid. <strong>Check file</strong> shows what would change without saving.</p>
+      <div class="field">
+        <label for="file">CSV file<span class="req" aria-hidden="true">*</span></label>
+        <input type="file" id="file" name="file" accept=".csv,text/csv" required aria-describedby="file-hint"{% if missing_file %} aria-invalid="true"{% endif %}>
+        <span class="hint" id="file-hint">UTF-8, separated by commas or semicolons. Up to 1&nbsp;MB, about 5,000&nbsp;assets; split bigger files.</span>
+      </div>
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="/assets">Cancel</a>
+      <button type="submit" class="btn" name="mode" value="check">Check file</button>
+      <button type="submit" class="btn btn-primary" name="mode" value="import">Import</button>
+    </div>
+  </form>
+
+  <section class="panel import-help" aria-labelledby="columns-heading">
+    <div class="panel-head"><h2 id="columns-heading">Columns</h2></div>
+    <div class="panel-body">
+      <p class="hint">{% if can(P.ASSET_EXPORT) %}The easiest start is an export: <a href="/assets/export.csv" download>download every asset</a>, edit the file, and import it back. {% endif %}The first row names the columns. A row whose tag already exists updates that asset; any other row creates one. When updating, a column you leave out keeps its current values and an empty cell clears the value.</p>
+      <dl class="props">
+        <dt><span class="tag">asset_tag</span></dt><dd>The asset's tag. Always required.</dd>
+        <dt><span class="tag">name</span></dt><dd>Name or model.</dd>
+        <dt><span class="tag">status</span></dt><dd>{% for s in statuses %}<span class="tag">{{ s.value }}</span>{{ ", " if not loop.last }}{% endfor %}. Required for new assets.</dd>
+        <dt><span class="tag">org</span></dt><dd>The org's code or name. Required for new assets.</dd>
+        <dt><span class="tag">location</span></dt><dd>An installation location's name, from the asset's org or a shared one. Required for new assets.</dd>
+        <dt><span class="tag">owner</span></dt><dd>The owner's username, or empty for none.</dd>
+        <dt><span class="tag">version</span></dt><dd>Filled in by the export. If the asset has changed since then, its row is refused, so nobody's edit is overwritten. Empty it to skip that check.</dd>
+        {% for f in fields %}
+        <dt><span class="tag">{{ f.key }}</span></dt>
+        <dd>{{ f.label }} <span class="muted">· {{ field_type_label(f.field_type) }}{% if f.field_type == "boolean" %}: <span class="tag">yes</span> or <span class="tag">no</span>{% elif f.field_type == "date" %}: <span class="tag">YYYY-MM-DD</span>{% elif f.field_type == "choice" %}: {{ f.choices|join(", ") }}{% endif %}{% if f.required %} · Required{% endif %}</span></dd>
+        {% endfor %}
+      </dl>
+    </div>
+  </section>
+</div>
+{% endblock %}
