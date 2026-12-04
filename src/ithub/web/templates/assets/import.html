@@ -6,7 +6,7 @@
   <div class="page-header">
     <div>
       <h1>Import assets</h1>
-      <p class="lede">Add or update many assets at once from a CSV file.</p>
+      <p class="lede">Add or update many assets at once from a CSV file. Nothing is saved unless every row is valid.</p>
     </div>
   </div>
 
@@ -45,14 +45,13 @@
   </div>
   {% endif %}
 
-  <form method="post" action="/assets/import" enctype="multipart/form-data" class="panel" novalidate>
+  <form method="post" action="/assets/import" enctype="multipart/form-data" class="panel import-form" novalidate>
     {{ m.csrf() }}
     <div class="form-section">
-      <p class="hint">Nothing is saved unless every row is valid. <strong>Check file</strong> shows what would change without saving.</p>
       <div class="field">
         <label for="file">CSV file<span class="req" aria-hidden="true">*</span></label>
         <input type="file" id="file" name="file" accept=".csv,text/csv" required aria-describedby="file-hint"{% if missing_file %} aria-invalid="true"{% endif %}>
-        <span class="hint" id="file-hint">UTF-8, separated by commas or semicolons. Up to 1&nbsp;MB, about 5,000&nbsp;assets; split bigger files.</span>
+        <span class="hint" id="file-hint">UTF-8, separated by commas or semicolons, up to 1&nbsp;MB (about 5,000&nbsp;assets). <strong>Check file</strong> shows what would change without saving anything.</span>
       </div>
     </div>
     <div class="form-actions">
