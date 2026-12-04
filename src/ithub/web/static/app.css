@@ -356,7 +356,10 @@ a.tag:hover { text-decoration-color: var(--ink); }
 .import-problems { margin-bottom: 16px; }
 .import-more { margin: -8px 2px 16px; }
 .import-help { margin-top: 16px; }
+.import-help .panel-body > p { font-size: 13px; color: var(--ink-2); line-height: 1.6; }
 .import-help .props { margin-top: 16px; }
+.import-help h3 { margin-top: 24px; }
+.import-help h3 + .props { margin-top: 10px; }
 .props .tag { overflow-wrap: anywhere; }
 
 /* ---------- Tables ---------- */
@@ -559,4 +562,5 @@ a.tag:hover { text-decoration-color: var(--ink); }
   .form-actions { position: sticky; bottom: 0; }
   .form-actions .btn { flex: 1; }
   .import-form .form-actions .btn-ghost { flex: none; }
+  .import-problems td.wrap { flex: 1 1 100%; }
 }
