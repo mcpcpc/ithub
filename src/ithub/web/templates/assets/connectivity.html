@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}Connectivity{% endblock %}
+
+{% macro mark(value) -%}
+<span class="cx-mark cx-{{ value }}" aria-hidden="true"></span>
+{%- endmacro %}
+
+{% macro check_in(device) -%}
+{%- if device is none -%}<span class="muted">—</span>
+{%- elif device.last_check_in -%}<time datetime="{{ device.last_check_in|iso }}" title="{{ device.last_check_in|dt }}">{{ device.last_check_in|since }}</time>
+{%- else -%}<span class="muted">Never</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro describe(item) -%}
+{{ item.asset.tag }} · {{ item.state.label }}
+{%- if item.device is not none %} · {% if item.device.last_check_in %}last check-in {{ item.device.last_check_in|ago_long }}{% else %}never checked in{% endif %}{% endif %}
+{%- if item.wrong_org %} · wrong org: in {{ item.device.org_name }}'s Intune group{% endif %}
+{%- endmacro %}
+
+{% macro filter_url(state_value="", org_id=none) -%}
+/assets/connectivity
+{%- set parts = [] -%}
+{%- if state_value %}{% set _ = parts.append("state=" ~ state_value) %}{% endif -%}
+{%- if org_id is not none %}{% set _ = parts.append("org=" ~ org_id) %}{% endif -%}
+{%- if parts %}?{{ parts|join("&") }}{% endif -%}
+{%- endmacro %}
+
+{% block content %}
+{# Only compliance states that need a technician; "compliant" and "unknown" add nothing. #}
+{% set compliance_notes = {"noncompliant": "not compliant", "inGracePeriod": "compliance grace period", "conflict": "compliance conflict", "error": "compliance error"} %}
+{% set current = view.state.value if view.state else (wrong_org_value if view.wrong_org_only else "") %}
+<div id="cx-page">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/assets">Assets</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">Connectivity</span></nav>
+<div class="page-header">
+  <div>
+    <h1>Connectivity</h1>
+    <p class="lede">When each asset last checked in with its org's Intune{% if report and report.fetched_at %}. Read <time datetime="{{ report.fetched_at|iso }}">{{ report.fetched_at|dt }}</time>{% endif %}.</p>
+  </div>
+  {% if report and report.has_groups or error %}
+  <div class="page-actions">
+    <form method="post" action="/assets/connectivity/refresh" class="inline-form">
+      {{ m.csrf() }}
+      {% if current %}<input type="hidden" name="state" value="{{ current }}">{% endif %}
+      {% if view.org_id is not none %}<input type="hidden" name="org" value="{{ view.org_id }}">{% endif %}
+      <button type="submit" class="btn">{{ m.icon("refresh-cw") }}Refresh</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+{% if not_configured %}
+<div class="table-wrap">
+  {{ m.empty("activity", "Intune isn't connected", "An administrator sets ITHUB_GRAPH_TENANT_ID, ITHUB_GRAPH_CLIENT_ID and ITHUB_GRAPH_CLIENT_SECRET, restarts ITHub, then adds each org's Intune groups in Admin → Orgs. The README explains the app registration.") }}
+</div>
+{% elif error %}
+<div class="alert alert-error" role="alert">
+  {{ m.icon("triangle-alert") }}
+  <div>
+    <p><strong>Couldn't read devices from Intune</strong></p>
+    <p>{{ error }} Try Refresh in a minute.</p>
+  </div>
+</div>
+{% elif not report.has_groups %}
+<div class="table-wrap">
+  {% if can(P.ORG_MANAGE) %}
+  {{ m.empty("activity", "No org has Intune groups yet", "Add each org's Entra ID group IDs on its page in Orgs, and its assets appear here.", "/admin/orgs", "Go to Orgs") }}
+  {% else %}
+  {{ m.empty("activity", "No org has Intune groups yet", "An administrator adds each org's Entra ID group IDs in Admin → Orgs, and its assets appear here.") }}
+  {% endif %}
+</div>
+{% else %}
+{% set cmap = report.map %}
+{% if report.error %}
+<div class="alert alert-warning" role="status">
+  {{ m.icon("triangle-alert") }}
+  <div>
+    <p><strong>Showing devices read {{ report.fetched_at|dt }}</strong></p>
+    <p>The latest read failed: {{ report.error }}</p>
+  </div>
+</div>
+{% endif %}
+{% if report.failed_orgs %}
+<div class="alert alert-warning" role="status">
+  {{ m.icon("triangle-alert") }}
+  <div>
+    <p><strong>{{ "Couldn't read Intune for " ~ report.failed_orgs|length ~ " orgs" if report.failed_orgs|length > 1 else "Couldn't read Intune for " ~ report.failed_orgs[0][0] }}</strong></p>
+    {% for org_name, why in report.failed_orgs %}<p>{% if report.failed_orgs|length > 1 %}{{ org_name }}: {% endif %}{{ why }}</p>{% endfor %}
+    <p>{{ "Their" if report.failed_orgs|length > 1 else "Its" }} assets are left out until a read works, rather than shown as not in Intune.</p>
+  </div>
+</div>
+{% endif %}
+
+{% if report.org_choices|length > 1 %}
+<form class="toolbar" method="get" action="/assets/connectivity"
+      hx-get="/assets/connectivity" hx-trigger="change" hx-select="#cx-page" hx-target="#cx-page" hx-swap="outerHTML" hx-push-url="true">
+  {% if current %}<input type="hidden" name="state" value="{{ current }}">{% endif %}
+  <div class="field">
+    <label for="cx-org" class="visually-hidden">Org</label>
+    <select id="cx-org" name="org"{% if view.org_id is not none %} data-active{% endif %}>
+      <option value="">All orgs</option>
+      {% for o in report.org_choices %}<option value="{{ o.id }}"{% if view.org_id == o.id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <noscript><button type="submit" class="btn">Show</button></noscript>
+</form>
+{% endif %}
+
+<nav class="tabs cx-tabs" aria-label="Filter by check-in">
+  <a href="{{ filter_url('', view.org_id) }}"{% if not current %} aria-current="page"{% endif %}>All<span class="badge">{{ cmap.total_assets }}</span></a>
+  {% for s in states %}
+  <a href="{{ filter_url(s.value, view.org_id) }}"{% if current == s.value %} aria-current="page"{% endif %}>{{ mark(s.value) }}{{ s.label }}<span class="badge">{{ cmap.totals[s] }}</span></a>
+  {% endfor %}
+  {% if cmap.wrong_org or view.wrong_org_only %}
+  <a href="{{ filter_url(wrong_org_value, view.org_id) }}"{% if view.wrong_org_only %} aria-current="page"{% endif %}>{{ m.icon("arrow-right-left", "icon icon-sm cx-flag-icon") }}Wrong org<span class="badge">{{ cmap.wrong_org }}</span></a>
+  {% endif %}
+</nav>
+<p class="cx-legend">Checked in within {{ thresholds.fresh|span }}; stale within {{ thresholds.stale|span }}; not seen for longer, or never. Not in Intune: no device in the org's Intune groups matches the asset. Wrong org: the matching device is in another org's group.</p>
+{% if report.unmapped_orgs and view.org_id is none %}
+<p class="callout cx-unmapped">{{ m.icon("info") }}<span>Not on the map: {{ report.unmapped_orgs|join(", ") }} {{ "have" if report.unmapped_orgs|length > 1 else "has" }} no Intune groups.{% if can(P.ORG_MANAGE) %} <a href="/admin/orgs">Add them in Orgs</a>.{% endif %}</span></p>
+{% endif %}
+
+{% if cmap.orgs %}
+{% for org in cmap.orgs %}
+<section class="cx-org-section" aria-labelledby="cx-org-{{ org.org_id }}">
+  {% if cmap.orgs|length > 1 or view.org_id is none %}
+  <h2 class="cx-org-head" id="cx-org-{{ org.org_id }}">{{ org.org_name }}</h2>
+  {% else %}
+  <h2 class="visually-hidden" id="cx-org-{{ org.org_id }}">{{ org.org_name }}</h2>
+  {% endif %}
+  <div class="cx-locations">
+    {% for loc in org.locations %}
+    <details class="panel cx-location"{% if cmap.filter.narrowed or loc.needs_attention %} open{% endif %}>
+      <summary>
+        {{ m.icon("chevron-right", "icon cx-chevron") }}
+        <h3 class="cx-place">{{ loc.location_name }}{% if not loc.location_org %}<span class="cx-org">Shared location</span>{% endif %}</h3>
+        <span class="cx-counts">
+          {% for s in states if loc.counts[s] %}<span class="cx-count">{{ mark(s.value) }}<span class="num">{{ loc.counts[s] }}</span> {{ s.label[:1]|lower }}{{ s.label[1:] }}</span>{% endfor %}
+          {% if loc.wrong_org %}<span class="cx-count">{{ m.icon("arrow-right-left", "icon icon-sm cx-flag-icon") }}<span class="num">{{ loc.wrong_org }}</span> wrong org</span>{% endif %}
+        </span>
+        <svg class="cx-bar" viewBox="0 0 {{ loc.total }} 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          {%- set ns = namespace(x=0) -%}
+          {%- for s in states if loc.counts[s] -%}
+          <rect class="bar-{{ s.value }}" x="{{ ns.x }}" y="0" width="{{ loc.counts[s] }}" height="1"></rect>
+          {%- set ns.x = ns.x + loc.counts[s] -%}
+          {%- endfor -%}
+        </svg>
+      </summary>
+      <div class="cx-body">
+        {% if not cmap.filter.narrowed %}{# with a filter on, the table below already lists every asset shown #}
+        <ul class="cx-grid" aria-label="Assets at {{ loc.location_name }}, worst first">
+          {% for item in loc.items %}
+          {% set text = describe(item) %}
+          <li><a class="cx-dot{% if item.wrong_org %} cx-dot-flagged{% endif %}" href="/assets/{{ item.asset.id }}" aria-label="{{ text }}" title="{{ text }}">{{ mark(item.state.value) }}</a></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% set listed = loc.items if cmap.filter.narrowed else loc.items|selectattr("needs_attention")|list %}
+        {% if listed %}
+        <table class="table cx-table">
+          <caption class="visually-hidden">{{ "Assets" if cmap.filter.narrowed else "Assets that need a look" }} at {{ loc.location_name }}</caption>
+          <colgroup><col class="cx-col-asset"><col class="cx-col-state"><col class="cx-col-age"><col></colgroup>
+          <thead><tr><th scope="col">Asset</th><th scope="col">Check-in</th><th scope="col">Last check-in</th><th scope="col">Device</th></tr></thead>
+          <tbody>
+            {% for item in listed %}
+            <tr class="card-grid">
+              <td class="c-lead"><a class="tag" href="/assets/{{ item.asset.id }}">{{ item.asset.tag }}</a>{% if item.asset.name %}<span class="cell-sub">{{ item.asset.name }}</span>{% endif %}</td>
+              <td class="c-line2"><span class="cx-state">{{ mark(item.state.value) }}{{ item.state.label }}</span></td>
+              <td class="c-trail num">{{ check_in(item.device) }}</td>
+              <td class="c-line3">{% if item.device %}{{ item.device.operating_system or "Unknown OS" }}{% if compliance_notes.get(item.device.compliance) %} · {{ compliance_notes[item.device.compliance] }}{% endif %}{% if item.wrong_org %}<span class="cx-flag">{{ m.icon("arrow-right-left", "icon icon-sm cx-flag-icon") }}Wrong org: in {{ item.device.org_name }}'s group</span>{% endif %}{% else %}<span class="muted">No matching device</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+
+  {% if org.unmatched_devices %}
+  <details class="cx-unmatched">
+    <summary>{{ m.icon("chevron-right", "icon cx-chevron") }}<h3>Devices without an asset<span class="count">{{ org.unmatched_devices|length }}</span></h3></summary>
+    <p class="cx-legend">These devices are in {{ org.org_name }}'s Intune groups, but no asset's tag matches their name{% if device_id_field %}, and none holds their device ID{% endif %}.</p>
+    <div class="table-wrap">
+      <table class="table">
+        <caption class="visually-hidden">{{ org.org_name }}: Intune devices without an asset</caption>
+        <thead><tr><th scope="col">Device name</th><th scope="col">Operating system</th><th scope="col">Last check-in</th></tr></thead>
+        <tbody>
+          {% for d in org.unmatched_devices %}
+          <tr class="card-grid">
+            <td class="c-lead"><span class="tag">{{ d.display_name or d.device_id }}</span></td>
+            <td class="c-line2">{{ d.operating_system or "Unknown OS" }}</td>
+            <td class="c-trail num">{{ check_in(d) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
+{% else %}
+{% set empties = {
+  "not_seen": ("circle-check", "Nothing unseen", "Every matched device checked in within " ~ thresholds.stale|span ~ "."),
+  "stale": ("circle-check", "Nothing stale", "No device last checked in between " ~ thresholds.fresh|span ~ " and " ~ thresholds.stale|span ~ " ago."),
+  "not_in_intune": ("circle-check", "Every asset has a device", "Each active asset matches a device in its org's Intune groups."),
+  "checked_in": ("info", "No recent check-ins", "No device checked in within " ~ thresholds.fresh|span ~ "."),
+  "wrong_org": ("circle-check", "No wrong-org matches", "Every matched device is in its own org's Intune groups."),
+} %}
+{% set e = empties.get(current, ("laptop", "No active assets", "Assets of orgs with Intune groups appear here once they're added and not retired.")) %}
+<div class="table-wrap">{{ m.empty(e[0], e[1], e[2]) }}</div>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}

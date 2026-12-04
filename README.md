@@ -65,6 +65,36 @@ All settings are environment variables:
 | `ITHUB_SESSION_MAX_AGE` | `28800` | Session lifetime in seconds (8 h) |
 | `ITHUB_DISPATCH_INTERVAL` | `1.0` | Seconds between outbox delivery runs |
 | `ITHUB_PAGE_SIZE` | `50` | Rows per page in lists |
+| `ITHUB_GRAPH_TENANT_ID` | — | Entra tenant ID or domain, for [Intune connectivity](#intune-connectivity) |
+| `ITHUB_GRAPH_CLIENT_ID` | — | App registration's application (client) ID |
+| `ITHUB_GRAPH_CLIENT_SECRET` | — | App registration's client secret; keep it secret |
+| `ITHUB_INTUNE_DEVICE_ID_FIELD` | empty | Key of a text metadata field that holds an asset's Entra device ID |
+| `ITHUB_INTUNE_CACHE_SECONDS` | `300` | How long one read of the devices is reused |
+| `ITHUB_INTUNE_FRESH_HOURS` | `24` | A check-in this recent counts as *checked in* |
+| `ITHUB_INTUNE_STALE_DAYS` | `7` | Older than fresh but within this counts as *stale*; older still is *not seen* |
+
+## Intune connectivity
+
+**Assets → Connectivity** (IT staff only) shows every active asset, grouped by org and then by location with the worst locations first, with how recently its device last checked in with Intune:
+
+- **Checked in**, **stale** or **not seen**, judged from the Intune `lastSyncDateTime`. Devices that Intune doesn't manage fall back to their Entra sign-in time.
+- **Not in Intune**: the asset matches no device in its org's Intune groups.
+- **Wrong org**: the asset matched a device in another org's groups. It is still shown with that device's check-in, flagged with both orgs, so the record or the group membership can be fixed.
+
+This shows how recently a device checked in, not whether it's reachable right now. Intune devices sync about every 8 hours. Under each org, a separate list shows devices in its groups that match no asset, for reconciliation.
+
+**Org groups.** Each org has one or more Entra ID groups, set by an administrator in **Admin → Orgs** (one group object ID per line; members of nested groups count). A group can belong to one org only. Orgs without groups are left off the map and named above it. Adding the groups needs migration `0002`, which `ithub migrate` applies (the container runs it on start).
+
+**Matching.** An asset matches the device whose name equals its asset tag (case doesn't matter), preferring a device in its own org's groups and otherwise taking one from another org's groups (flagged as wrong org). To link an asset explicitly, create a text metadata field (for example `intune_device_id`), set `ITHUB_INTUNE_DEVICE_ID_FIELD` to its key, and fill in the device's Entra device ID or object ID. An asset with an ID set matches only that device, in whichever org's groups it is. When several devices share a name, the one that checked in last wins.
+
+**Setup.** The page stays off until the tenant, client ID and client secret are all set.
+
+1. In Entra ID, register an application and create a client secret.
+2. Add the **application** permissions `GroupMember.Read.All`, `Device.Read.All` and `DeviceManagementManagedDevices.Read.All` on Microsoft Graph, then grant admin consent.
+3. Set the `ITHUB_GRAPH_*` variables (and any `ITHUB_INTUNE_*` you want to change) in ITHub's environment and restart it. With Docker Compose, list them under `environment:` in `docker-compose.yml`, because Compose passes only the variables listed there into the container.
+4. In **Admin → Orgs**, edit each org and paste its group object IDs.
+
+ITHub reads every org's group members (including nested groups) and Intune's managed devices live, and keeps the result in memory for `ITHUB_INTUNE_CACHE_SECONDS`; changing an org's groups reads again straight away. It never stores devices in the database. If one group can't be read (for example, it was deleted), that org is left out with a warning rather than every asset showing as not in Intune; the other orgs still show. and Intune's managed devices live, and keeps the result in memory for `ITHUB_INTUNE_CACHE_SECONDS`. It never stores devices in the database. **Refresh** reads again at most once a minute. If Graph is unavailable, the page keeps showing the last good read and says when it was taken. Device names can contain people's names, so ITHub logs only counts and HTTP status codes.
 
 ## CI/CD
 
@@ -137,6 +167,7 @@ src/ithub/
   services/     one service per aggregate: checks permissions, applies rules, writes rows
                 and the outbox event in the same transaction
   events/       EventBus protocol + in-process bus, transactional outbox + dispatcher, handlers
+  integrations/ adapters for external services (Microsoft Graph, behind an HttpTransport protocol)
   db/           engine (SQLite pragmas: WAL, foreign keys) and ORM models
   auth/         Argon2 hashing, CSRF, FastAPI dependencies (current user, require_permission)
   web/          routes, Jinja2 templates, static files

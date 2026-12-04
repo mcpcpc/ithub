@@ -65,6 +65,10 @@
   --chip-grey: #475467;   --chip-grey-bg: #f2f4f7;   --chip-grey-dot: #98a2b3;
   --chip-violet: #5925dc; --chip-violet-bg: #f4f3ff; --chip-violet-dot: #7a5af8;
 
+  /* Connectivity marks stand alone on white, so they need 3:1; the chip dots don't reach it.
+     Checked in, not seen and not in Intune reuse --chip-green, --danger and --ink-3. */
+  --mark-stale: #dc6803;
+
   --radius: 6px;
   --radius-sm: 4px;
   --shadow-menu: 0 12px 28px -10px rgb(16 24 40 / 0.22), 0 2px 6px rgb(16 24 40 / 0.06);
@@ -268,6 +272,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .form-section + .form-section { border-top: 1px solid var(--line); }
 .form-section { padding: 20px; }
 .form-section > h2 { margin-bottom: 4px; }
+.mono-input textarea { font-family: var(--font-mono); font-size: 13px; letter-spacing: -0.02em; }
 .form-section > .hint { margin-bottom: 16px; }
 .form-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: #fcfcfd; border-radius: 0 0 8px 8px; }
 .form-actions .spacer { margin-right: auto; }
@@ -454,6 +459,68 @@ a.tag:hover { text-decoration-color: var(--ink); }
 .error-page p { color: var(--ink-2); margin: 8px 0 20px; }
 .error-page .page-actions { justify-content: center; }
 
+/* Connectivity map: one mark per asset; state is shape and colour, never colour alone.
+   Filled = checked in, half = stale, ring = not seen, bar = not in Intune. */
+.cx-mark { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.cx-checked_in { background: var(--chip-green); }
+.cx-stale { border: 2px solid var(--mark-stale); background: linear-gradient(90deg, var(--mark-stale) 50%, transparent 50%); }
+.cx-not_seen { border: 2px solid var(--danger); }
+.cx-not_in_intune { height: 3px; border-radius: 2px; background: var(--ink-3); }
+.cx-legend { color: var(--ink-3); font-size: 12.5px; margin: -6px 2px 16px; max-width: 75ch; }
+
+.cx-locations { display: grid; gap: 8px; }
+.cx-location > summary, .cx-unmatched > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px;
+}
+.cx-location > summary::-webkit-details-marker, .cx-unmatched > summary::-webkit-details-marker { display: none; }
+.cx-location > summary {
+  padding: 12px 16px; border-radius: 8px;
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 120px; gap: 4px 12px;
+  transition: background-color 120ms var(--ease);
+}
+.cx-location > summary:hover { background: #fafafb; }
+.cx-location[open] > summary { border-radius: 8px 8px 0 0; border-bottom: 1px solid var(--line); }
+.cx-chevron { color: var(--ink-3); }
+details[open] > summary .cx-chevron { transform: rotate(90deg); }
+.cx-place { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13.5px; }
+.cx-org { color: var(--ink-3); font-size: 12.5px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; color: var(--ink-2); font-size: 12.5px; }
+.cx-count, .cx-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cx-bar { display: block; width: 120px; height: 6px; border-radius: 999px; background: var(--surface-sunken); overflow: hidden; }
+.bar-checked_in { fill: var(--chip-green); }
+.bar-stale { fill: var(--mark-stale); }
+.bar-not_seen { fill: var(--danger); }
+.bar-not_in_intune { fill: var(--ink-3); }
+
+.cx-grid { display: flex; flex-wrap: wrap; padding: 10px 12px; }
+.cx-dot {
+  width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--radius-sm);
+  transition: background-color 120ms var(--ease);
+}
+.cx-dot:hover { background: var(--surface-sunken); }
+.cx-dot .cx-mark { width: 12px; height: 12px; }
+.cx-dot .cx-not_in_intune { height: 3px; }
+.cx-table { table-layout: fixed; }
+.cx-grid + .cx-table { border-top: 1px solid var(--line); }
+.cx-col-asset { width: 30%; }
+.cx-col-state { width: 18%; }
+.cx-col-age { width: 16%; }
+.cx-table .num { white-space: nowrap; color: var(--ink-2); }
+.cx-unmatched { margin-top: 12px; }
+.cx-unmatched > summary { width: fit-content; margin-bottom: 8px; border-radius: var(--radius-sm); }
+.cx-unmatched > summary h3 { display: inline; }
+.cx-unmatched .count { color: var(--ink-3); font-weight: 400; margin-left: 6px; }
+.cx-unmatched .cx-legend { margin: 0 2px 10px; }
+.cx-org-section + .cx-org-section { margin-top: 32px; }
+.cx-org-head { margin: 0 2px 10px; }
+.cx-unmapped { margin: -4px 0 16px; }
+/* Wrong org: the device is in another org's Intune group. Said in words, with a
+   neutral icon and a dashed outline in the grid, so no new hue is spent on it. */
+.cx-flag { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--ink-2); font-size: 12.5px; }
+.cx-flag-icon { color: var(--ink-3); }
+.cx-dot-flagged { outline: 1.5px dashed var(--ink-3); outline-offset: -2px; }
+.cx-dot-flagged:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* htmx in-flight feedback */
 .htmx-request .search-field .icon, .htmx-request.search-field .icon { animation: pulse 900ms ease-in-out infinite; }
 #asset-results.htmx-request, #request-results.htmx-request { opacity: 0.6; transition: opacity 120ms var(--ease) 80ms; }
@@ -531,6 +598,13 @@ a.tag:hover { text-decoration-color: var(--ink); }
   .hide-sm { display: none; }
   .show-sm { display: inline; }
   .props { grid-template-columns: 104px minmax(0, 1fr); }
+  .cx-tabs { flex-wrap: wrap; column-gap: 2px; }
+  .cx-tabs a { padding: 0 8px; }
+  .cx-location > summary { grid-template-columns: 16px minmax(0, 1fr); padding: 12px 14px; }
+  .cx-place { flex-wrap: wrap; row-gap: 0; font-size: 14px; }
+  .cx-counts, .cx-bar { grid-column: 2; justify-content: flex-start; }
+  .cx-bar { width: 100%; }
+  .cx-grid { padding: 8px 10px; }
   .page-header { margin-bottom: 16px; }
   .page-actions { width: 100%; }
   .page-actions .btn { flex: 1; }

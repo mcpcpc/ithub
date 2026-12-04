@@ -43,6 +43,24 @@ class Org(Base):
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
+    intune_groups: Mapped[list["OrgIntuneGroup"]] = relationship(
+        order_by="OrgIntuneGroup.group_id", cascade="all, delete-orphan"
+    )
+
+
+class OrgIntuneGroup(Base):
+    """An Entra ID group whose devices belong to an org's Intune estate.
+
+    ``group_id`` is unique, so no group can be shared between orgs.
+    """
+
+    __tablename__ = "org_intune_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    group_id: Mapped[str] = mapped_column(String(36), unique=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
 
 class Location(Base):
     """A pre-configured installation location maintained by IT staff.

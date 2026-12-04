@@ -39,7 +39,9 @@ def create_org(
     """Create an org."""
     try:
         org = OrgService(db, principal).create(
-            name=form.get("name", ""), code=form.get("code", "")
+            name=form.get("name", ""),
+            code=form.get("code", ""),
+            intune_groups=form.get("intune_groups", ""),
         )
     except ValidationError as exc:
         context = {"org": None, "values": form, "errors": exc.errors}
@@ -53,8 +55,13 @@ def edit_org_page(
     request: Request, org_id: RecordId, db: DbSession, principal: OrgAdmin
 ) -> Response:
     """Show the edit form for an org."""
-    org = OrgService(db, principal).get(org_id)
-    values = {"name": org.name, "code": org.code}
+    service = OrgService(db, principal)
+    org = service.get(org_id)
+    values = {
+        "name": org.name,
+        "code": org.code,
+        "intune_groups": "\n".join(service.group_ids(org)),
+    }
     return render(
         request, "admin/org_form.html", {"org": org, "values": values, "errors": {}}
     )
@@ -72,7 +79,10 @@ def update_org(
     service = OrgService(db, principal)
     try:
         org = service.update(
-            org_id, name=form.get("name", ""), code=form.get("code", "")
+            org_id,
+            name=form.get("name", ""),
+            code=form.get("code", ""),
+            intune_groups=form.get("intune_groups", ""),
         )
     except ValidationError as exc:
         context = {"org": service.get(org_id), "values": form, "errors": exc.errors}

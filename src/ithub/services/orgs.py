@@ -7,7 +7,8 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ithub.db.models import Org
+from ithub.db.models import Org, OrgIntuneGroup
+from ithub.domain.connectivity import parse_group_ids
 from ithub.domain.events import OrgCreated, OrgUpdated
 from ithub.domain.roles import Permission, Principal
 from ithub.events.outbox import record_event
@@ -46,34 +47,56 @@ class OrgService:
             raise NotFoundError("Org not found.")
         return org
 
-    def create(self, *, name: str, code: str) -> Org:
-        """Create an org with a unique name and code (case-insensitive)."""
+    def create(self, *, name: str, code: str, intune_groups: str = "") -> Org:
+        """Create an org with a unique name and code (case-insensitive).
+
+        ``intune_groups`` is pasted text holding the org's Entra group IDs.
+        """
         require(self._principal, Permission.ORG_MANAGE)
-        name, code = self._validate(name, code, org_id=None)
+        name, code, groups = self._validate(name, code, intune_groups, org_id=None)
         org = Org(name=name, code=code)
+        org.intune_groups = [OrgIntuneGroup(group_id=g) for g in groups]
         self._session.add(org)
         flush_or_invalid(self._session, _TAKEN)
+        changes: dict[str, object] = {"name": name, "code": code}
+        if groups:
+            changes["intune_groups"] = sorted(groups)
         record_event(
             self._session,
-            OrgCreated(
-                entity_id=org.id,
-                actor_id=self._principal.id,
-                changes={"name": name, "code": code},
-            ),
+            OrgCreated(entity_id=org.id, actor_id=self._principal.id, changes=changes),
         )
         self._session.commit()
         return org
 
-    def update(self, org_id: int, *, name: str, code: str) -> Org:
-        """Rename or recode an org."""
+    def update(
+        self,
+        org_id: int,
+        *,
+        name: str,
+        code: str,
+        intune_groups: str | None = None,
+    ) -> Org:
+        """Rename or recode an org, and replace its Intune groups unless None."""
         require(self._principal, Permission.ORG_MANAGE)
         org = self.get(org_id)
-        name, code = self._validate(name, code, org_id=org.id)
+        current = sorted(g.group_id for g in org.intune_groups)
+        name, code, groups = self._validate(
+            name,
+            code,
+            " ".join(current) if intune_groups is None else intune_groups,
+            org_id=org.id,
+        )
         changes = diff(
-            {"name": org.name, "code": org.code}, {"name": name, "code": code}
+            {"name": org.name, "code": org.code, "intune_groups": current},
+            {"name": name, "code": code, "intune_groups": sorted(groups)},
         )
         if changes:
             org.name, org.code = name, code
+            # Keep unchanged rows: deleting and re-adding the same ID in one
+            # flush would trip the unique constraint.
+            org.intune_groups = [
+                g for g in org.intune_groups if g.group_id in groups
+            ] + [OrgIntuneGroup(group_id=g) for g in groups if g not in current]
             flush_or_invalid(self._session, _TAKEN)
             record_event(
                 self._session,
@@ -100,7 +123,13 @@ class OrgService:
             self._session.commit()
         return org
 
-    def _validate(self, name: str, code: str, *, org_id: int | None) -> tuple[str, str]:
+    def group_ids(self, org: Org) -> list[str]:
+        """Return the org's Intune group IDs, sorted."""
+        return sorted(g.group_id for g in org.intune_groups)
+
+    def _validate(
+        self, name: str, code: str, intune_groups: str, *, org_id: int | None
+    ) -> tuple[str, str, list[str]]:
         errors: dict[str, str] = {}
         name = text_field(
             errors,
@@ -129,6 +158,21 @@ class OrgService:
                 )
             elif is_taken(self._session, Org.code, code, exclude_id=org_id):
                 errors["code"] = "Another org already uses this code."
+        groups, group_error = parse_group_ids(intune_groups)
+        if group_error:
+            errors["intune_groups"] = group_error
+        elif groups:
+            taken = self._session.execute(
+                select(OrgIntuneGroup.group_id, Org.name)
+                .join(Org, Org.id == OrgIntuneGroup.org_id)
+                .where(OrgIntuneGroup.group_id.in_(groups))
+                .where(OrgIntuneGroup.org_id != (org_id or 0))
+            ).first()
+            if taken is not None:
+                errors["intune_groups"] = (
+                    f"Group {taken.group_id} already belongs to {taken.name}. "
+                    "A group can belong to one org only."
+                )
         if errors:
             raise ValidationError(errors)
-        return name, code
+        return name, code, groups

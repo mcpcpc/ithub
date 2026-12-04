@@ -26,6 +26,7 @@ _KEY_LABELS = {
     "target_org_id": "Move to org",
     "target_location_id": "Move to location",
     "code": "Code",
+    "intune_groups": "Intune groups",
     "site": "Site",
     "building": "Building",
     "room": "Room",

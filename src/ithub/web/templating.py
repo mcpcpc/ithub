@@ -1,6 +1,6 @@
 """Jinja2 environment, shared template context and flash messages."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -108,6 +108,31 @@ def relative_age(value: datetime | None, now: datetime | None = None) -> str:
     return "now"  # pragma: no cover - loop always returns
 
 
+def _plural(count: int, unit: str) -> str:
+    return f"{count} {unit}" if count == 1 else f"{count} {unit}s"
+
+
+def relative_age_long(value: datetime | None, now: datetime | None = None) -> str:
+    """Spelled-out age for screen readers and tooltips, e.g. ``3 days ago``."""
+    if not value:
+        return ""
+    seconds = max(0, int(((now or utcnow()) - value).total_seconds()))
+    for unit, size in (("week", 604800), ("day", 86400), ("hour", 3600)):
+        if seconds >= size:
+            return f"{_plural(seconds // size, unit)} ago"
+    if seconds >= 60:
+        return f"{_plural(seconds // 60, 'minute')} ago"
+    return "just now"
+
+
+def format_span(value: timedelta) -> str:
+    """A threshold length in words: ``24 hours``, ``7 days``."""
+    hours = int(value.total_seconds() // 3600)
+    if hours < 48 or hours % 24:
+        return _plural(hours, "hour")
+    return _plural(hours // 24, "day")
+
+
 def clock(value: datetime | None) -> str:
     """Time of day for history rows, e.g. ``14:05``."""
     return f"{value:%H:%M}" if value else ""
@@ -169,6 +194,8 @@ templates.env.filters["dt"] = format_dt
 templates.env.filters["date"] = format_date
 templates.env.filters["ago"] = relative_age
 templates.env.filters["clock"] = clock
+templates.env.filters["ago_long"] = relative_age_long
+templates.env.filters["span"] = format_span
 templates.env.filters["groupby_day"] = groupby_day
 templates.env.filters["since"] = lambda v: (
     "just now" if relative_age(v) == "now" else f"{relative_age(v)} ago"

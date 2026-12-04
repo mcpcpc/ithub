@@ -6,7 +6,12 @@
     <h1>Assets</h1>
     <p class="lede">{{ "Every tracked asset." if can(P.ASSET_VIEW_ALL) else "Assets in your org and assets assigned to you." }}</p>
   </div>
-  {% if can(P.ASSET_WRITE) %}<div class="page-actions"><a class="btn btn-primary" href="/assets/new">{{ m.icon("plus") }}New asset</a></div>{% endif %}
+  {% if can(P.ASSET_VIEW_ALL) or can(P.ASSET_WRITE) %}
+  <div class="page-actions">
+    {% if can(P.ASSET_VIEW_ALL) %}<a class="btn" href="/assets/connectivity">{{ m.icon("activity") }}Connectivity</a>{% endif %}
+    {% if can(P.ASSET_WRITE) %}<a class="btn btn-primary" href="/assets/new">{{ m.icon("plus") }}New asset</a>{% endif %}
+  </div>
+  {% endif %}
 </div>
 
 <form class="toolbar" role="search" method="get" action="/assets"

@@ -12,13 +12,15 @@
 <div class="table-wrap">
   <table class="table">
     <caption class="visually-hidden">Orgs</caption>
-    <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col">Intune groups</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
       {% for o in orgs %}
       <tr class="card-grid">
         <td class="title-cell c-lead"><a href="/admin/orgs/{{ o.id }}/edit">{{ o.name }}</a> {{ m.inactive(o.active) }}</td>
         <td class="hide-sm-cell"><span class="tag">{{ o.code }}</span></td>
         <td class="only-sm c-line2"><span class="tag">{{ o.code }}</span></td>
+        {% set group_count = o.intune_groups|length %}
+        <td class="num c-line3">{% if group_count %}{{ group_count }} Intune group{{ "s" if group_count != 1 }}{% else %}<span class="muted">None</span>{% endif %}</td>
         <td class="actions-cell c-trail">
           {% if o.active %}
             {{ m.action_form("/admin/orgs/%d/active" % o.id, "Deactivate", "btn btn-ghost btn-sm", confirm="Deactivate " ~ o.name ~ "? No new assets or users can be added to it. Existing ones stay.") }}

@@ -7,6 +7,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -16,6 +17,7 @@ from ithub import __version__
 from ithub.auth.passwords import Argon2Hasher, PasswordHasher
 from ithub.config import Settings
 from ithub.db.engine import make_engine, make_session_factory
+from ithub.domain.connectivity import Thresholds
 from ithub.domain.events import DomainEvent
 from ithub.events.bus import InProcessEventBus
 from ithub.events.handlers import (
@@ -25,6 +27,8 @@ from ithub.events.handlers import (
     Notifier,
 )
 from ithub.events.outbox import OutboxDispatcher
+from ithub.integrations.graph import GraphClient
+from ithub.services.connectivity import CachedDeviceSource, DeviceSource
 from ithub.web.errors import install_error_handlers
 from ithub.web.routes import (
     admin_audit,
@@ -33,6 +37,7 @@ from ithub.web.routes import (
     admin_users,
     assets,
     auth,
+    connectivity,
     dashboard,
     health,
     locations,
@@ -74,15 +79,33 @@ async def run_dispatcher(
             await asyncio.wait_for(stop.wait(), timeout=interval)
 
 
+def intune_device_source(settings: Settings) -> DeviceSource | None:
+    """Return the cached Graph device source, or None when Intune isn't set up."""
+    if not settings.graph_configured:
+        return None
+    secret = settings.graph_client_secret
+    client = GraphClient(
+        settings.graph_tenant_id.strip(),
+        settings.graph_client_id.strip(),
+        secret.get_secret_value() if secret else "",
+    )
+    return CachedDeviceSource(
+        client.read_groups, ttl=timedelta(seconds=settings.intune_cache_seconds)
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     notifier: Notifier | None = None,
     hasher: PasswordHasher | None = None,
+    device_source: DeviceSource | None = None,
 ) -> FastAPI:
     """Build the FastAPI application; dependencies can be injected for tests."""
     settings = settings or Settings()
     secret_key = settings.require_secret_key()
+    if device_source is None:
+        device_source = intune_device_source(settings)
 
     engine = make_engine(settings.database_url)
     session_factory = make_session_factory(engine)
@@ -122,6 +145,11 @@ def create_app(
     app.state.bus = bus
     app.state.dispatcher = dispatcher
     app.state.hasher = hasher or Argon2Hasher()
+    app.state.device_source = device_source
+    app.state.connectivity_thresholds = Thresholds(
+        fresh=timedelta(hours=settings.intune_fresh_hours),
+        stale=timedelta(days=settings.intune_stale_days),
+    )
 
     # Added last = outermost: the size limit runs first, headers wrap everything.
     app.add_middleware(
@@ -140,6 +168,7 @@ def create_app(
         auth,
         search,
         dashboard,
+        connectivity,  # before assets, whose /assets/{id} would claim it
         assets,
         requests,
         locations,
