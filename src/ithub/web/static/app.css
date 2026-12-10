@@ -333,9 +333,12 @@ a.tag:hover { text-decoration-color: var(--ink); }
 
 /* ---------- Tabs / toolbar ---------- */
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
+/* The base line is an inset shadow, not a border, so the active tab's underline
+   can cover it without overhanging the strip: an overhang makes the scrolling
+   strip (overflow-x) scroll vertically too. */
+.tabs { display: flex; gap: 4px; box-shadow: inset 0 -1px 0 var(--line); margin-bottom: 16px; overflow-x: auto; }
 .tabs a {
-  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; margin-bottom: -1px;
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px;
   color: var(--ink-3); font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap;
 }
 .tabs a:hover { color: var(--ink); text-decoration: none; }
@@ -427,6 +430,8 @@ a.tag:hover { text-decoration-color: var(--ink); }
 
 /* Fleet: stat tiles, segmented bars, legend */
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+/* Linked tiles sit inside their <li>; make the link fill the row's height. */
+.tiles > li:not(.tile) { display: grid; }
 .tile { display: grid; gap: 2px; align-content: start; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
 a.tile:hover { text-decoration: none; border-color: var(--line-strong); background: #fcfcfd; }
 .tile-label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
