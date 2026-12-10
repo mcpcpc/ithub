@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Any
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, FilePath, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_SECRET_KEY_LENGTH = 16
@@ -35,8 +35,11 @@ class Settings(BaseSettings):
     intune_refresh_cooldown_minutes: int = Field(default=15, ge=1, le=1440)
     intune_daily_request_budget: int = Field(default=500, ge=10)
     intune_stale_days: int = Field(default=30, ge=1, le=365)
+    # Extra CA certificates (PEM) to trust for outgoing HTTPS, on top of the
+    # system's: the root CA of a proxy that inspects HTTPS, if there is one.
+    ca_file: FilePath | None = None
 
-    @field_validator("graph_secret_expires", mode="before")
+    @field_validator("graph_secret_expires", "ca_file", mode="before")
     @classmethod
     def _blank_is_unset(cls, value: Any) -> Any:
         """docker-compose passes unset optional variables as empty strings."""
