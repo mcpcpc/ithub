@@ -11,7 +11,7 @@ dynamic = ["version"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi~=0.165.0",
-    "uvicorn[standard]~=0.55.0",
+    "uvicorn[standard]>=0.55,<0.57",
     "sqlalchemy~=2.1",
     "alembic~=1.20",
     "pydantic-settings~=2.16",
