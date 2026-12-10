@@ -174,6 +174,25 @@ class ImportTests(CsvServiceTestCase):
         self.assertEqual(asset.custom_fields["old_code"], "x")
         self.assertEqual(self.events(), 0)
 
+    def test_absent_yes_no_columns_leave_the_asset_unchanged(self):
+        add_asset(self.session, "LAP-2", self.world.org_a, self.org_a_room)
+        result = self.service().import_csv(_csv("asset_tag,name", "LAP-2,Laptop"))
+        self.assertEqual((result.updated, result.unchanged), (0, 1))
+        asset = self.asset("LAP-2")
+        self.assertEqual((asset.version, asset.custom_fields), (1, {}))
+        self.assertEqual(self.events(), 0)
+        # A present column still sets it, and an empty cell still means "no".
+        self.service().import_csv(_csv("asset_tag,leased", "LAP-2,yes"))
+        self.assertIs(self.asset("LAP-2").custom_fields["leased"], True)
+        self.service().import_csv(_csv("asset_tag,leased", "LAP-2,"))
+        self.assertIs(self.asset("LAP-2").custom_fields["leased"], False)
+
+    def test_new_assets_still_default_yes_no_fields_to_no(self):
+        self.service().import_csv(
+            _csv(f"{HEADER}", "LAP-9,Laptop,in_stock,ORGA,A Room,")
+        )
+        self.assertIs(self.asset("LAP-9").custom_fields["leased"], False)
+
     def test_update_keeps_missing_columns_and_clears_empty_cells(self):
         w = self.world
         add_asset(

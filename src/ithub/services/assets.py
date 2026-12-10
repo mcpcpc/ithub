@@ -49,6 +49,9 @@ class AssetInput:
     location_id: int | None
     owner_id: int | None = None
     custom_fields: Mapping[str, Any] = field(default_factory=dict)
+    # True when custom_fields lists only the fields being set (CSV import), so a
+    # yes/no field missing from it stays unset instead of becoming "no".
+    partial_custom_fields: bool = False
 
 
 @dataclass(frozen=True)
@@ -358,6 +361,7 @@ class AssetService:
                 definitions,
                 data.custom_fields,
                 existing=current.custom_fields if current is not None else None,
+                missing_booleans_false=not data.partial_custom_fields,
             )
         except MetadataValidationError as exc:
             errors.update(

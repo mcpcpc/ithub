@@ -181,11 +181,16 @@ def validate_values(
     definitions: Iterable[FieldDefinition],
     raw_values: Mapping[str, Any],
     existing: Mapping[str, Any] | None = None,
+    *,
+    missing_booleans_false: bool = True,
 ) -> dict[str, Any]:
     """Validate raw input against active field definitions.
 
     Returns the normalized values for every definition that has one. Blank
-    optional values are dropped; booleans default to False. A choice value
+    optional values are dropped; booleans default to False, because an
+    unticked checkbox isn't posted at all. Pass ``missing_booleans_false=False``
+    when ``raw_values`` lists only the fields being set (a bulk import): a
+    boolean whose key is missing then gets no value instead. A choice value
     that is no longer offered is accepted only when it is unchanged from
     ``existing``, so retiring an option never silently erases stored data.
     Raises ``MetadataValidationError`` listing every invalid or missing field.
@@ -197,6 +202,8 @@ def validate_values(
         raw = raw_values.get(definition.key)
         text = "" if raw is None else str(raw).strip()
         if definition.field_type is FieldType.BOOLEAN:
+            if raw is None and not missing_booleans_false:
+                continue
             try:
                 values[definition.key] = _coerce(definition, text)
             except ValueError as exc:

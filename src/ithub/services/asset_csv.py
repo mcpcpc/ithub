@@ -399,6 +399,9 @@ class _RowImporter:
             location_id=location_id,
             owner_id=owner_id,
             custom_fields=custom,
+            # Columns left out of the file keep their values; for a yes/no
+            # field with none, that means staying unset rather than "no".
+            partial_custom_fields=current is not None,
         )
 
     # References -------------------------------------------------------------
