@@ -70,6 +70,8 @@ The **Fleet** page compares each org's assets with the devices in its Entra ID d
 
 The snapshot stores device names, models, compliance, last sign-in and the primary user's UPN, and nothing else from Graph.
 
+**Behind a proxy that inspects HTTPS?** If *Check group* says it couldn't verify Microsoft Graph's certificate (`self-signed certificate in certificate chain`), the network re-signs HTTPS with its own root CA, which the container doesn't trust. Ask for that root CA as a PEM file, mount it into the container and point `ITHUB_CA_FILE` at it (see `docker-compose.yml`). It is added to the system's trusted CAs, not swapped in for them. Alternatively, have `login.microsoftonline.com` and `graph.microsoft.com` exempted from inspection. Never turn verification off: the client secret travels over this connection.
+
 ## Run with Docker
 
 ```bash
@@ -110,6 +112,7 @@ All settings are environment variables:
 | `ITHUB_PAGE_SIZE` | `50` | Rows per page in lists |
 | `ITHUB_GRAPH_TENANT_ID`, `ITHUB_GRAPH_CLIENT_ID`, `ITHUB_GRAPH_CLIENT_SECRET` | empty (Fleet off) | The Entra app registration ITHub reads Intune data with |
 | `ITHUB_GRAPH_SECRET_EXPIRES` | — | The client secret's expiry date; Admin → Intune warns 30 days ahead |
+| `ITHUB_CA_FILE` | — | PEM file of extra CA certificates to trust for calls to Microsoft (a proxy's root CA); added to the system's |
 | `ITHUB_INTUNE_SYNC_ENABLED` | `true` | Run the scheduled sync in-process |
 | `ITHUB_INTUNE_SYNC_INTERVAL_HOURS` | `6` | Hours between scheduled syncs |
 | `ITHUB_INTUNE_REFRESH_COOLDOWN_MINUTES` | `15` | Minimum gap between manual refreshes of the same scope |

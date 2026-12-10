@@ -15,8 +15,12 @@ services:
       ITHUB_GRAPH_CLIENT_ID: ${ITHUB_GRAPH_CLIENT_ID:-}
       ITHUB_GRAPH_CLIENT_SECRET: ${ITHUB_GRAPH_CLIENT_SECRET:-}
       ITHUB_GRAPH_SECRET_EXPIRES: ${ITHUB_GRAPH_SECRET_EXPIRES:-}
+      # Optional: a proxy's root CA, if it inspects HTTPS. Mount the PEM file
+      # below and set this to /etc/ithub/ca.crt.
+      ITHUB_CA_FILE: ${ITHUB_CA_FILE:-}
     volumes:
       - ithub-data:/data
+      # - ./proxy-root-ca.crt:/etc/ithub/ca.crt:ro
 
 volumes:
   ithub-data:

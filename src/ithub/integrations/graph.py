@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import json
 import re
+import ssl
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from os import PathLike
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
@@ -155,15 +157,44 @@ class HttpResponse:
 Transport = Callable[[HttpRequest], HttpResponse]
 
 
-def urllib_transport(request: HttpRequest, timeout: float = 30.0) -> HttpResponse:
-    """Send ``request`` with urllib; HTTP error statuses are returned, not raised."""
+def tls_context(ca_file: str | PathLike[str] | None = None) -> ssl.SSLContext:
+    """Return a verifying TLS context: the system's CAs, plus ``ca_file`` if given.
+
+    ``ca_file`` (PEM, one or more certificates) is *added* to the system trust
+    store, for networks whose proxy inspects HTTPS and re-signs it with its own
+    root CA. Verification itself is never turned off.
+    """
+    context = ssl.create_default_context()
+    if ca_file is not None:
+        try:
+            context.load_verify_locations(cafile=ca_file)
+        except (OSError, ssl.SSLError) as exc:
+            raise ValueError(
+                f"ITHUB_CA_FILE ({ca_file}) isn't a readable PEM certificate file: "
+                f"{exc}"
+            ) from None
+    return context
+
+
+def urllib_transport(
+    request: HttpRequest,
+    timeout: float = 30.0,
+    *,
+    context: ssl.SSLContext | None = None,
+) -> HttpResponse:
+    """Send ``request`` with urllib; HTTP error statuses are returned, not raised.
+
+    ``context`` defaults to Python's verifying default; see :func:`tls_context`.
+    """
     if not request.url.startswith(("https://graph.microsoft.com/", LOGIN_ROOT)):
         raise GraphError("Refusing to call a host other than Microsoft Graph.")
     outgoing = urllib.request.Request(  # noqa: S310 - https Graph/login URLs only
         request.url, data=request.body, headers=request.headers, method=request.method
     )
     try:
-        opened = urllib.request.urlopen(outgoing, timeout=timeout)  # noqa: S310
+        opened = urllib.request.urlopen(  # noqa: S310
+            outgoing, timeout=timeout, context=context
+        )
         with opened as response:
             headers = {k.lower(): v for k, v in response.headers.items()}
             return HttpResponse(response.status, headers, response.read())
@@ -172,6 +203,12 @@ def urllib_transport(request: HttpRequest, timeout: float = 30.0) -> HttpRespons
         return HttpResponse(exc.code, headers, exc.read() or b"")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise GraphError(
+                f"Couldn't verify Microsoft Graph's certificate: {reason}. If a "
+                "proxy inspects HTTPS on this network, set ITHUB_CA_FILE to its "
+                "root CA certificate."
+            ) from None
         raise GraphError(f"Couldn't reach Microsoft Graph: {reason}.") from None
 
 

@@ -8,6 +8,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
+from functools import partial
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -26,7 +27,7 @@ from ithub.events.handlers import (
     Notifier,
 )
 from ithub.events.outbox import OutboxDispatcher
-from ithub.integrations.graph import HttpGraphClient
+from ithub.integrations.graph import HttpGraphClient, tls_context, urllib_transport
 from ithub.services.intune import (
     GraphClientFactory,
     IntuneSync,
@@ -110,12 +111,15 @@ def default_graph_client_factory(settings: Settings) -> GraphClientFactory | Non
     if not settings.graph_configured:
         return None
     secret = settings.graph_client_secret
+    # Built once, so a bad ITHUB_CA_FILE stops startup instead of every sync.
+    transport = partial(urllib_transport, context=tls_context(settings.ca_file))
 
     def factory() -> HttpGraphClient:
         return HttpGraphClient(
             settings.graph_tenant_id,
             settings.graph_client_id,
             secret.get_secret_value() if secret is not None else "",
+            transport=transport,
         )
 
     return factory

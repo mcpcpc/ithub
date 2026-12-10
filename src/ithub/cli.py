@@ -84,7 +84,11 @@ def _intune_sync(settings: Settings) -> int:
     from ithub.main import default_graph_client_factory
     from ithub.services.intune import IntuneSync, SyncTrigger
 
-    factory = default_graph_client_factory(settings)
+    try:
+        factory = default_graph_client_factory(settings)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     if factory is None:
         print(
             "Intune isn't connected: set ITHUB_GRAPH_TENANT_ID, "

@@ -1,11 +1,22 @@
 """Tests for the Intune integration: Graph client, sync, Fleet health and pages."""
 
 import json
+import shutil
+import ssl
+import subprocess
+import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
 
 from sqlalchemy import select
 
+from ithub.config import Settings
 from ithub.db.models import (
     Asset,
     AssetDeviceLink,
@@ -32,8 +43,10 @@ from ithub.integrations.graph import (
     HttpResponse,
     ManagedDevice,
     parse_graph_datetime,
+    tls_context,
+    urllib_transport,
 )
-from ithub.main import create_app
+from ithub.main import create_app, default_graph_client_factory
 from ithub.services.common import PermissionDeniedError, ValidationError
 from ithub.services.fleet import FleetService, FleetView, segments
 from ithub.services.intune import (
@@ -327,6 +340,132 @@ class GraphClientTests(unittest.TestCase):
         sent = json.loads(transport.sent[0].body)
         self.assertEqual(len(sent["requests"]), 20)
         self.assertIn("azureADDeviceId", sent["requests"][0]["url"])
+
+
+# TLS -------------------------------------------------------------------------
+
+OPENSSL = shutil.which("openssl")
+
+
+def make_inspection_ca(folder: Path) -> tuple[Path, Path, Path]:
+    """Create a throwaway root CA and a ``localhost`` certificate it signs.
+
+    Stands in for a proxy that inspects HTTPS. Returns (ca, cert, key) paths.
+    """
+    ca, ca_key = folder / "ca.crt", folder / "ca.key"
+    cert, key, csr = folder / "server.crt", folder / "server.key", folder / "s.csr"
+    ext = folder / "server.ext"
+    ext.write_text(
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=serverAuth\n"
+        "subjectAltName=DNS:localhost\n"
+        "subjectKeyIdentifier=hash\n"
+        "authorityKeyIdentifier=keyid\n"
+    )
+    new_key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"]
+    commands = [
+        [*new_key, "-x509", "-keyout", ca_key, "-out", ca, "-days", "2"]
+        + ["-subj", "/CN=ITHub Test Inspection Root"]
+        + ["-addext", "basicConstraints=critical,CA:TRUE"]
+        + ["-addext", "keyUsage=critical,keyCertSign,cRLSign"]
+        + ["-addext", "subjectKeyIdentifier=hash"],
+        [*new_key, "-keyout", key, "-out", csr, "-subj", "/CN=localhost"],
+    ]
+    for args in commands:
+        subprocess.run(  # noqa: S603 - fixed arguments, test-only
+            [OPENSSL, "req", *map(str, args)], check=True, capture_output=True
+        )
+    subprocess.run(  # noqa: S603 - fixed arguments, test-only
+        [OPENSSL, "x509", "-req", "-in", str(csr), "-CA", str(ca)]
+        + ["-CAkey", str(ca_key), "-CAcreateserial", "-days", "2"]
+        + ["-extfile", str(ext), "-out", str(cert)],
+        check=True,
+        capture_output=True,
+    )
+    return ca, cert, key
+
+
+class _Ok(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802 - http.server API
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+class TlsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    @unittest.skipUnless(OPENSSL, "needs the openssl command")
+    def test_ca_file_is_trusted_on_top_of_the_system_store(self):
+        ca, cert, key = make_inspection_ca(self.folder)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Ok)
+        server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_tls.load_cert_chain(cert, key)
+        server.socket = server_tls.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"https://localhost:{server.server_address[1]}/"
+
+        with self.assertRaises(urllib.error.URLError) as caught:
+            urllib.request.urlopen(url, timeout=5, context=tls_context())  # noqa: S310
+        self.assertIsInstance(caught.exception.reason, ssl.SSLCertVerificationError)
+
+        context = tls_context(ca)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        with urllib.request.urlopen(
+            url, timeout=5, context=context
+        ) as reply:  # noqa: S310
+            self.assertEqual(reply.read(), b"ok")
+
+        settings = Settings(
+            graph_tenant_id="tenant",
+            graph_client_id="client",
+            graph_client_secret="not-a-real-secret",
+            ca_file=ca,
+        )
+        client = default_graph_client_factory(settings)()
+        trusted = client._transport.keywords["context"].get_ca_certs()
+        self.assertIn(
+            ((("commonName", "ITHub Test Inspection Root"),),),
+            [c["subject"] for c in trusted],
+        )
+
+    def test_an_unreadable_ca_file_is_a_clear_error(self):
+        bad = self.folder / "not-a-cert.crt"
+        bad.write_text("hello")
+        with self.assertRaisesRegex(ValueError, "ITHUB_CA_FILE"):
+            tls_context(bad)
+        settings = Settings(
+            graph_tenant_id="tenant",
+            graph_client_id="client",
+            graph_client_secret="not-a-real-secret",
+            ca_file=bad,
+        )
+        with self.assertRaisesRegex(ValueError, "isn't a readable PEM"):
+            default_graph_client_factory(settings)
+
+    def test_a_certificate_failure_points_at_the_ca_setting(self):
+        failure = urllib.error.URLError(
+            ssl.SSLCertVerificationError(
+                "certificate verify failed: self-signed certificate in chain"
+            )
+        )
+        request = HttpRequest("GET", "https://graph.microsoft.com/v1.0/groups")
+        with (
+            mock.patch("urllib.request.urlopen", side_effect=failure),
+            self.assertRaisesRegex(GraphError, "set ITHUB_CA_FILE") as caught,
+        ):
+            urllib_transport(request)
+        self.assertIn("self-signed", str(caught.exception))
 
 
 # Sync ------------------------------------------------------------------------

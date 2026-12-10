@@ -124,6 +124,20 @@ class CliTests(TempDatabaseTestCase):
         self.assertEqual(code, 0)
         self.assertIn("Synced 0 devices", out)
 
+    def test_intune_sync_with_an_unreadable_ca_file(self):
+        bad = Path(self.url.removeprefix("sqlite:///")).with_name("bad-ca.crt")
+        bad.write_text("hello")
+        self.settings = Settings(
+            database_url=self.url,
+            graph_tenant_id="tenant",
+            graph_client_id="client",
+            graph_client_secret="not-a-real-secret",
+            ca_file=bad,
+        )
+        code, _, err = self.run_cli(["intune-sync"])
+        self.assertEqual(code, 1)
+        self.assertIn("ITHUB_CA_FILE", err)
+
     def test_parser_requires_command(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             cli.build_parser().parse_args([])
@@ -152,6 +166,18 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue(settings.graph_configured)
         self.assertEqual(settings.graph_secret_expires.isoformat(), "2027-06-30")
         self.assertNotIn("not-a-real-secret", repr(settings))
+
+    def test_ca_file_from_the_environment(self):
+        with mock.patch.dict("os.environ", {"ITHUB_CA_FILE": ""}):
+            self.assertIsNone(Settings().ca_file)
+        with tempfile.NamedTemporaryFile(suffix=".crt") as handle:
+            with mock.patch.dict("os.environ", {"ITHUB_CA_FILE": handle.name}):
+                self.assertEqual(Settings().ca_file, Path(handle.name))
+        with (
+            mock.patch.dict("os.environ", {"ITHUB_CA_FILE": "/no/such/ca.crt"}),
+            self.assertRaisesRegex(ValueError, "ca_file"),
+        ):
+            Settings()
 
     def test_secret_key_is_required_to_serve(self):
         with self.assertRaises(RuntimeError):
