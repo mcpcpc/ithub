@@ -188,3 +188,44 @@
 <p class="muted">{{ empty_text }}</p>
 {% endif %}
 {%- endmacro %}
+
+{# Intune ------------------------------------------------------------------ #}
+
+{% macro intune_health(value) -%}
+{%- set tone = {"compliant": "green", "stale": "amber", "non_compliant": "red"}.get(value, "grey") -%}
+{%- set label = {"compliant": "Compliant", "stale": "Not seen recently", "non_compliant": "Non-compliant"}.get(value, "Unknown") -%}
+<span class="chip chip-{{ tone }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro device_name(device) -%}
+<span class="tag">{{ device.display_name or device.serial_number or "Unnamed device" }}</span>
+{%- endmacro %}
+
+{# A segmented bar from services.fleet.segments(): one whole split into parts.
+   Widths are SVG attributes (the CSP forbids inline styles); each part has a
+   hover title, and the legend or table beside it carries every number. #}
+{% macro fleet_bar(segs, label, tall=true) -%}
+{%- set h = 28 if tall else 8 -%}
+{%- set radius = 4 if tall else 3 -%}
+<svg class="seg-bar" height="{{ h }}" role="img" aria-label="{{ label }}" focusable="false">
+  {%- set shown = segs|selectattr("count")|list %}
+  {%- if shown %}
+  {%- for s in shown %}
+  <rect class="fill-{{ s.key }}" x="{{ s.start }}%" y="1" width="{{ s.width }}%" height="{{ h - 2 }}" rx="{{ radius }}"><title>{{ s.label }}: {{ s.count|num }}</title></rect>
+  {%- endfor %}
+  {%- else %}
+  <rect class="empty-track" x="0" y="1" width="100%" height="{{ h - 2 }}" rx="{{ radius }}"></rect>
+  {%- endif %}
+</svg>
+{%- endmacro %}
+
+{# A bracket under or over part of a bar: from start% to end%. #}
+{% macro bar_bracket(start, end, below=false) -%}
+{%- set y = 1 if below else 7 -%}
+{%- set tip = 7 if below else 1 -%}
+<svg class="seg-bar" height="8" aria-hidden="true" focusable="false">
+  <line x1="{{ start }}%" y1="{{ tip }}" x2="{{ end }}%" y2="{{ tip }}"></line>
+  <line x1="{{ [start, 0.1]|max }}%" y1="{{ tip }}" x2="{{ [start, 0.1]|max }}%" y2="{{ y }}"></line>
+  <line x1="{{ [end, 99.9]|min }}%" y1="{{ tip }}" x2="{{ [end, 99.9]|min }}%" y2="{{ y }}"></line>
+</svg>
+{%- endmacro %}

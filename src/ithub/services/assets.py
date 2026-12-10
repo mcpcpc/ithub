@@ -12,6 +12,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from ithub.db.models import Asset, AuditLogEntry, Location, Org, User
 from ithub.domain.assets import AssetStatus, normalize_asset_tag, validate_asset_tag
 from ithub.domain.events import AssetCreated, AssetUpdated
+from ithub.domain.intune import ExemptReason
 from ithub.domain.metadata import (
     FieldDefinition,
     MetadataValidationError,
@@ -76,6 +77,42 @@ def _snapshot(asset: Asset) -> dict[str, Any]:
         "owner_id": asset.owner_id,
     }
     return _flatten(core, asset.custom_fields or {})
+
+
+def intune_values(asset: Asset) -> dict[str, Any]:
+    """Return an asset's Intune expectation as comparable values."""
+    return {
+        "intune_managed": asset.intune_managed,
+        "intune_exempt_reason": asset.intune_exempt_reason,
+        "intune_exempt_note": asset.intune_exempt_note,
+    }
+
+
+def validate_intune_management(
+    managed: bool, reason: str = "", note: str = ""
+) -> dict[str, Any]:
+    """Return clean Intune-flag values or raise ValidationError.
+
+    Not managed needs a reason; expected-in-Intune clears reason and note.
+    """
+    if managed:
+        return {
+            "intune_managed": True,
+            "intune_exempt_reason": "",
+            "intune_exempt_note": "",
+        }
+    errors: dict[str, str] = {}
+    reason = (reason or "").strip()
+    if reason not in {r.value for r in ExemptReason}:
+        errors["intune_exempt_reason"] = "Pick why it isn't managed by Intune."
+    note = text_field(errors, "intune_exempt_note", note, max_length=200)
+    if errors:
+        raise ValidationError(errors)
+    return {
+        "intune_managed": False,
+        "intune_exempt_reason": reason,
+        "intune_exempt_note": note,
+    }
 
 
 def _flatten(core: Mapping[str, Any], custom: Mapping[str, Any]) -> dict[str, Any]:
@@ -269,12 +306,15 @@ class AssetService:
 
     def record_created(self, asset: Asset) -> None:
         """Record the creation event of a flushed asset from ``prepare_create``."""
+        changes = _snapshot(asset)
+        if asset.intune_managed is False:
+            changes.update(intune_values(asset))
         record_event(
             self._session,
             AssetCreated(
                 entity_id=asset.id,
                 actor_id=self._principal.id,
-                changes=_snapshot(asset),
+                changes=changes,
             ),
         )
 
@@ -300,6 +340,68 @@ class AssetService:
         for name, value in values.items():
             setattr(asset, name, value)
         asset.custom_fields = custom
+        record_event(
+            self._session,
+            AssetUpdated(
+                entity_id=asset.id, actor_id=self._principal.id, changes=changes
+            ),
+        )
+        return asset, True
+
+    def set_intune_management(
+        self,
+        asset_id: int,
+        *,
+        managed: bool,
+        reason: str = "",
+        note: str = "",
+        expected_version: int | None,
+    ) -> Asset:
+        """Mark an asset as expected in Intune, or not managed by it (with a reason).
+
+        Only these fields are validated, so an asset with an unrelated problem
+        (say, a newly required metadata field) can still be marked.
+        """
+        asset, changed = self.stage_intune_management(
+            asset_id,
+            managed=managed,
+            reason=reason,
+            note=note,
+            expected_version=expected_version,
+        )
+        if changed:
+            try:
+                self._session.commit()
+            except StaleDataError:
+                self._session.rollback()
+                raise ConflictError(
+                    "This asset was changed by someone else. Reload and try again."
+                ) from None
+        return asset
+
+    def stage_intune_management(
+        self,
+        asset_id: int,
+        *,
+        managed: bool,
+        reason: str = "",
+        note: str = "",
+        expected_version: int | None,
+    ) -> tuple[Asset, bool]:
+        """Validate and apply the Intune flag plus its event without committing."""
+        require(self._principal, Permission.ASSET_WRITE)
+        asset = self.get(asset_id)
+        if expected_version is not None and asset.version != expected_version:
+            raise ConflictError(
+                "This asset was changed by someone else. Reload and try again."
+            )
+        values = validate_intune_management(managed, reason, note)
+        changes = diff(intune_values(asset), values)
+        if not changes:
+            return asset, False
+        asset.intune_managed = values["intune_managed"]
+        asset.intune_exempt_reason = values["intune_exempt_reason"]
+        asset.intune_exempt_note = values["intune_exempt_note"]
         record_event(
             self._session,
             AssetUpdated(

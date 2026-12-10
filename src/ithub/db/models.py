@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -128,6 +129,15 @@ class Asset(Base):
     location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"), index=True)
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     custom_fields: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # False when IT decided this asset is never enrolled in Intune (engineering
+    # or test equipment, offline machines); it then isn't reported as missing.
+    intune_managed: Mapped[bool] = mapped_column(default=True, server_default=true())
+    intune_exempt_reason: Mapped[str] = mapped_column(
+        String(32), default="", server_default=""
+    )
+    intune_exempt_note: Mapped[str] = mapped_column(
+        String(200), default="", server_default=""
+    )
     version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
@@ -137,6 +147,121 @@ class Asset(Base):
     owner: Mapped[User | None] = relationship(lazy="joined")
 
     __mapper_args__ = {"version_id_col": version}
+
+
+class IntuneGroup(Base):
+    """An Entra ID device group whose members are compared with an org's assets."""
+
+    __tablename__ = "intune_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    object_id: Mapped[str] = mapped_column(String(36), unique=True)
+    label: Mapped[str] = mapped_column(String(120))
+    display_name: Mapped[str] = mapped_column(String(256), default="")
+    active: Mapped[bool] = mapped_column(default=True)
+    device_count: Mapped[int | None]
+    last_synced_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    org: Mapped[Org] = relationship(lazy="joined")
+
+
+class IntuneDevice(Base):
+    """A snapshot of one Entra ID device seen in an Intune group.
+
+    ``primary_user`` is a user principal name, which is personal data: show
+    it, never log it.
+    """
+
+    __tablename__ = "intune_devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entra_object_id: Mapped[str] = mapped_column(String(36), unique=True)
+    entra_device_id: Mapped[str] = mapped_column(String(36), index=True)
+    managed_device_id: Mapped[str] = mapped_column(String(36), default="")
+    display_name: Mapped[str] = mapped_column(String(256), default="")
+    serial_number: Mapped[str] = mapped_column(String(128), default="", index=True)
+    manufacturer: Mapped[str] = mapped_column(String(128), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    operating_system: Mapped[str] = mapped_column(String(64), default="")
+    os_version: Mapped[str] = mapped_column(String(64), default="")
+    account_enabled: Mapped[bool] = mapped_column(default=True)
+    is_compliant: Mapped[bool | None]
+    is_managed: Mapped[bool | None]
+    compliance_state: Mapped[str] = mapped_column(String(32), default="")
+    primary_user: Mapped[str] = mapped_column(String(254), default="")
+    last_signin_at: Mapped[datetime | None]
+    last_checkin_at: Mapped[datetime | None]
+    non_compliant_since: Mapped[datetime | None]
+    details_checked_at: Mapped[datetime | None]
+    first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    gone_since: Mapped[datetime | None]
+    # False after someone unlinked the device by hand: serial matching then
+    # leaves it alone until it is linked again.
+    auto_match: Mapped[bool] = mapped_column(default=True)
+
+    memberships: Mapped[list["IntuneDeviceGroup"]] = relationship(
+        back_populates="device", cascade="all, delete-orphan", lazy="selectin"
+    )
+    link: Mapped["AssetDeviceLink | None"] = relationship(
+        back_populates="device", lazy="selectin"
+    )
+
+
+class IntuneDeviceGroup(Base):
+    """Membership of a device in an Intune group, as of the last sync."""
+
+    __tablename__ = "intune_device_groups"
+
+    device_id: Mapped[int] = mapped_column(
+        ForeignKey("intune_devices.id"), primary_key=True
+    )
+    group_id: Mapped[int] = mapped_column(
+        ForeignKey("intune_groups.id"), primary_key=True, index=True
+    )
+
+    device: Mapped[IntuneDevice] = relationship(back_populates="memberships")
+    group: Mapped[IntuneGroup] = relationship(lazy="joined")
+
+
+class AssetDeviceLink(Base):
+    """Which Intune device an asset is; one device per asset and vice versa."""
+
+    __tablename__ = "asset_device_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), unique=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("intune_devices.id"), unique=True)
+    matched_by: Mapped[str] = mapped_column(String(16))
+    linked_at: Mapped[datetime] = mapped_column(default=utcnow)
+    linked_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+    asset: Mapped[Asset] = relationship(lazy="joined")
+    device: Mapped[IntuneDevice] = relationship(back_populates="link")
+
+
+class IntuneSyncRun(Base):
+    """One sync with Microsoft Graph: what triggered it, what it cost, how it went."""
+
+    __tablename__ = "intune_sync_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trigger: Mapped[str] = mapped_column(String(16))
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("orgs.id"))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    started_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    finished_at: Mapped[datetime | None]
+    outcome: Mapped[str] = mapped_column(String(16), default="running")
+    devices: Mapped[int] = mapped_column(default=0)
+    changes: Mapped[int] = mapped_column(default=0)
+    requests: Mapped[int] = mapped_column(default=0)
+    waits: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+
+    org: Mapped[Org | None] = relationship(lazy="joined")
+    actor: Mapped[User | None] = relationship(lazy="joined")
 
 
 class AssetRequest(Base):

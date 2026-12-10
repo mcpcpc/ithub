@@ -25,6 +25,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from ithub.db.models import Asset, Location, Org, User
 from ithub.domain.accounts import normalize_username
 from ithub.domain.assets import AssetStatus, normalize_asset_tag
+from ithub.domain.intune import ExemptReason
 from ithub.domain.policies import location_fits_org
 from ithub.domain.roles import Permission, Principal
 from ithub.services.assets import (
@@ -32,15 +33,35 @@ from ithub.services.assets import (
     AssetFilters,
     AssetInput,
     AssetService,
+    validate_intune_management,
 )
 from ithub.services.common import ConflictError, ValidationError, require
 from ithub.services.metadata_fields import MetadataFieldService
 
 CORE_COLUMNS = ("asset_tag", "name", "status", "org", "location", "owner", "version")
+INTUNE_COLUMNS = ("intune", "intune_reason")
+INTUNE_EXPECTED = "expected"
+INTUNE_NOT_MANAGED = "not_managed"
+_INTUNE_VALUES = {
+    "expected": True,
+    "managed": True,
+    "not_managed": False,
+    "not managed": False,
+}
+_REASONS = {
+    **{reason.value: reason.value for reason in ExemptReason},
+    **{reason.label.casefold(): reason.value for reason in ExemptReason},
+}
 FILE_ERROR_LINE = 0
 _LOAD_CHUNK = 500
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_ERROR_COLUMNS = {"org_id": "org", "location_id": "location", "owner_id": "owner"}
+_ERROR_COLUMNS = {
+    "org_id": "org",
+    "location_id": "location",
+    "owner_id": "owner",
+    "intune_exempt_reason": "intune_reason",
+    "intune_exempt_note": "intune",
+}
 _STATUSES = {
     **{status.value: status.value for status in AssetStatus},
     **{status.label.casefold(): status.value for status in AssetStatus},
@@ -139,7 +160,7 @@ class AssetCsvService:
         keys = [f.key for f in self._fields.list()]
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow([*CORE_COLUMNS, *keys])
+        writer.writerow([*CORE_COLUMNS, *INTUNE_COLUMNS, *keys])
         for asset in self._assets.matching(filters):
             custom = asset.custom_fields or {}
             core = (
@@ -150,6 +171,8 @@ class AssetCsvService:
                 asset.location.name,
                 asset.owner.username if asset.owner else "",
                 asset.version,
+                INTUNE_EXPECTED if asset.intune_managed else INTUNE_NOT_MANAGED,
+                asset.intune_exempt_reason,
             )
             writer.writerow(
                 [to_cell(v) for v in (*core, *(custom.get(k) for k in keys))]
@@ -220,7 +243,9 @@ class AssetCsvService:
                 message = "This column appears more than once."
             elif not column:
                 message = "A column has no name."
-            elif column in CORE_COLUMNS or fields.get(column):
+            elif column in CORE_COLUMNS or column in INTUNE_COLUMNS:
+                message = ""
+            elif fields.get(column):
                 message = ""
             elif column in fields:
                 message = "This metadata field is retired. Remove the column."
@@ -259,7 +284,9 @@ class _RowImporter:
         self._columns = columns
         self._result = result
         self._present = set(columns)
-        self._custom_keys = [c for c in columns if c not in CORE_COLUMNS]
+        self._custom_keys = [
+            c for c in columns if c not in CORE_COLUMNS and c not in INTUNE_COLUMNS
+        ]
         self._orgs = self._session.scalars(select(Org)).all()
         self._locations = self._session.scalars(select(Location)).all()
         self._users = {u.username: u for u in self._session.scalars(select(User))}
@@ -329,6 +356,7 @@ class _RowImporter:
         current = self._assets.get(asset_id) if asset_id is not None else None
         errors: dict[str, str] = {}
         data = self._input(values, tag, current, errors)
+        intune = self._intune(values, current, errors)
         version = self._version(values, errors) if current is not None else None
         if errors:
             form_errors = self._form_errors(data, current)
@@ -338,12 +366,26 @@ class _RowImporter:
             return
         try:
             if current is None:
-                self._created.append(self._assets.prepare_create(data))
+                asset = self._assets.prepare_create(data)
+                if intune is not None:
+                    asset.intune_managed = intune["intune_managed"]
+                    asset.intune_exempt_reason = intune["intune_exempt_reason"]
+                    asset.intune_exempt_note = intune["intune_exempt_note"]
+                self._created.append(asset)
                 self._result.created += 1
                 return
             _, changed = self._assets.stage_update(
                 current.id, data, expected_version=version
             )
+            if intune is not None:
+                _, flag_changed = self._assets.stage_intune_management(
+                    current.id,
+                    managed=intune["intune_managed"],
+                    reason=intune["intune_exempt_reason"],
+                    note=intune["intune_exempt_note"],
+                    expected_version=None,
+                )
+                changed = changed or flag_changed
         except ValidationError as exc:
             self._problems(line, exc.errors)
             return
@@ -403,6 +445,37 @@ class _RowImporter:
             # field with none, that means staying unset rather than "no".
             partial_custom_fields=current is not None,
         )
+
+    def _intune(
+        self,
+        values: Mapping[str, str],
+        current: Asset | None,
+        errors: dict[str, str],
+    ) -> dict[str, Any] | None:
+        """Return the row's Intune flag, or None to keep it (or the default)."""
+        if "intune" not in self._present:
+            return None
+        text = values["intune"].strip().casefold()
+        if not text:
+            return None
+        if text not in _INTUNE_VALUES:
+            errors["intune"] = f"Use {INTUNE_EXPECTED} or {INTUNE_NOT_MANAGED}."
+            return None
+        managed = _INTUNE_VALUES[text]
+        reason_text = values.get("intune_reason", "").strip().casefold()
+        reason = _REASONS.get(reason_text, reason_text)
+        if not managed and not reason and current is not None:
+            reason = current.intune_exempt_reason
+        note = current.intune_exempt_note if current is not None else ""
+        try:
+            return validate_intune_management(managed, reason, note)
+        except ValidationError as exc:
+            if "intune_exempt_reason" in exc.errors:
+                choices = ", ".join(r.value for r in ExemptReason)
+                errors["intune_reason"] = (
+                    f"Not managed needs a reason. Use one of: {choices}."
+                )
+            return None
 
     # References -------------------------------------------------------------
 

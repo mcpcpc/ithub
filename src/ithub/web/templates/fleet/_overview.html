@@ -1,0 +1,83 @@
+{% set t = snapshot.totals %}
+{% set scope = "&org_id=%d" % org_id if org_id else "" %}
+<ul class="tiles">
+  <li class="tile">
+    <span class="tile-label">Intune coverage</span>
+    <span class="tile-value">{{ t.coverage|pct }}</span>
+    <span class="tile-sub">{{ t.matched|num }} of {{ t.expected|num }} assets expected in Intune</span>
+  </li>
+  <li><a class="tile" href="/fleet?view=non_compliant{{ scope }}">
+    <span class="tile-label"><span class="swatch fill-non_compliant" aria-hidden="true"></span>Non-compliant</span>
+    <span class="tile-value">{{ t.non_compliant|num }}</span>
+    <span class="tile-sub">Failing an Intune compliance policy</span>
+  </a></li>
+  <li><a class="tile" href="/fleet?view=stale{{ scope }}">
+    <span class="tile-label"><span class="swatch fill-stale" aria-hidden="true"></span>Not seen recently</span>
+    <span class="tile-value">{{ t.stale|num }}</span>
+    <span class="tile-sub">No sign-in for {{ stale_days }}+ days</span>
+  </a></li>
+  <li><a class="tile" href="/fleet?view=not_in_ithub{{ scope }}">
+    <span class="tile-label"><span class="swatch fill-not_in_ithub" aria-hidden="true"></span>Not in ITHub</span>
+    <span class="tile-value">{{ t.not_in_ithub|num }}</span>
+    <span class="tile-sub">Devices with no asset record</span>
+  </a></li>
+  <li><a class="tile" href="/fleet?view=not_in_intune{{ scope }}">
+    <span class="tile-label"><span class="swatch fill-missing" aria-hidden="true"></span>Not in Intune</span>
+    <span class="tile-value">{{ t.missing|num }}</span>
+    <span class="tile-sub">Plus {{ t.not_managed|num }} marked not managed</span>
+  </a></li>
+</ul>
+
+<section class="panel" aria-labelledby="reconciliation-heading">
+  <div class="panel-head"><h2 id="reconciliation-heading">Reconciliation</h2><span class="as-of">Assets and devices matched by serial number</span></div>
+  <div class="panel-body">
+    {% set assets_end = segments[:5]|sum(attribute="width") %}
+    {% set intune_start = segments[:2]|sum(attribute="width") %}
+    <div class="bar-caption"><span><strong>{{ t.assets|num }}</strong> ITHub assets</span></div>
+    {{ m.bar_bracket(0, assets_end) }}
+    {{ m.fleet_bar(segments, "%s ITHub assets and %s devices in Intune groups; the legend lists each part" % (t.assets|num, t.devices|num)) }}
+    {{ m.bar_bracket(intune_start, 100, below=true) }}
+    <div class="bar-caption"><span></span><span><strong>{{ t.devices|num }}</strong> devices in Intune groups</span></div>
+    <ul class="legend">
+      {% for s in segments %}
+      <li><span class="swatch fill-{{ s.key }}" aria-hidden="true"></span>{{ s.label }} <strong>{{ s.count|num }}</strong></li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="by-org-heading">
+  <div class="section-head"><h2 id="by-org-heading">By org<span class="count">{{ snapshot.orgs|length + snapshot.orgs_without_groups|length }}</span></h2></div>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Fleet health by org</caption>
+      <thead>
+        <tr><th scope="col">Org</th><th scope="col" class="bar-cell">Breakdown</th><th scope="col" class="num">Coverage</th><th scope="col" class="num">Non-compliant</th><th scope="col" class="num">Not seen</th><th scope="col" class="num">Not in ITHub</th><th scope="col" class="num">Not in Intune</th><th scope="col" class="num">Mismatched</th><th scope="col" class="num">Groups</th></tr>
+      </thead>
+      <tbody>
+        {% for row in snapshot.orgs %}
+        {% set c = row.counts %}
+        {% set o = "&org_id=%d" % row.org.id %}
+        <tr>
+          <td class="lead"><a href="/fleet?org_id={{ row.org.id }}">{{ row.org.name }}</a></td>
+          <td class="bar-cell">{{ m.fleet_bar(org_segments[row.org.id], "Breakdown for " ~ row.org.name, tall=false) }}</td>
+          <td class="num" data-label="Coverage">{{ c.coverage|pct }}</td>
+          <td class="num" data-label="Non-compliant"><a href="/fleet?view=non_compliant{{ o }}">{{ c.non_compliant|num }}</a></td>
+          <td class="num" data-label="Not seen"><a href="/fleet?view=stale{{ o }}">{{ c.stale|num }}</a></td>
+          <td class="num" data-label="Not in ITHub"><a href="/fleet?view=not_in_ithub{{ o }}">{{ c.not_in_ithub|num }}</a></td>
+          <td class="num" data-label="Not in Intune"><a href="/fleet?view=not_in_intune{{ o }}">{{ c.missing|num }}</a></td>
+          <td class="num" data-label="Mismatched"><a href="/fleet?view=mismatched{{ o }}">{{ c.mismatched|num }}</a></td>
+          <td class="num" data-label="Groups">{{ row.groups|length }}</td>
+        </tr>
+        {% endfor %}
+        {% for org in snapshot.orgs_without_groups %}
+        <tr>
+          <td class="lead">{{ org.name }}</td>
+          <td class="bar-cell">{{ m.fleet_bar([], "No Intune groups", tall=false) }}</td>
+          <td class="muted" colspan="7">No Intune groups, so its assets aren't checked{% if can(P.ORG_MANAGE) %} · <a href="/admin/intune">Add one</a>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

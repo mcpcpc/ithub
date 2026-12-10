@@ -4,12 +4,20 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ithub.auth.csrf import csrf_protect
 from ithub.auth.dependencies import AppSettings, CurrentPrincipal, DbSession, Hasher
-from ithub.db.models import Asset
-from ithub.domain.assets import AssetStatus
+from ithub.config import Settings
+from ithub.db.models import Asset, AssetDeviceLink
+from ithub.domain.assets import AssetStatus, normalize_asset_tag
+from ithub.domain.intune import (
+    ExemptReason,
+    MatchMethod,
+    device_health,
+    normalize_serial,
+)
 from ithub.domain.metadata import FieldType
 from ithub.domain.roles import Permission, Principal
 from ithub.services.asset_csv import AssetCsvService, ImportResult
@@ -20,7 +28,13 @@ from ithub.services.assets import (
     AssetService,
 )
 from ithub.services.audit import reference_labels
-from ithub.services.common import ConflictError, ValidationError, require
+from ithub.services.common import (
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+    require,
+)
+from ithub.services.intune import IntuneLinkService, has_active_groups
 from ithub.services.locations import LocationService
 from ithub.services.metadata_fields import MetadataFieldService
 from ithub.services.orgs import OrgService
@@ -35,6 +49,7 @@ from ithub.web.forms import (
     page_number,
 )
 from ithub.web.presenters import present_history
+from ithub.web.routes.auth import safe_next
 from ithub.web.templating import flash, is_htmx, render
 
 router = APIRouter(prefix="/assets", dependencies=[Depends(csrf_protect)])
@@ -197,9 +212,33 @@ def _saved_differences(
     return saved
 
 
+def _values_from_device(
+    db: Session, principal: Principal, device_id: int
+) -> dict[str, str]:
+    """Prefill a new asset from an Intune device: serial as tag, model, org."""
+    try:
+        device = IntuneLinkService(db, principal).device(device_id)
+    except NotFoundError:
+        return {}
+    values = {
+        "from_device": str(device.id),
+        "name": device.model,
+        "status": AssetStatus.DEPLOYED.value,
+    }
+    orgs = {m.group.org_id for m in device.memberships if m.group.active}
+    if len(orgs) == 1:
+        values["org_id"] = str(orgs.pop())
+    if normalize_serial(device.serial_number):
+        values["asset_tag"] = normalize_asset_tag(device.serial_number)
+    return values
+
+
 @router.get("/new")
 def new_asset_page(
-    request: Request, db: DbSession, principal: CurrentPrincipal, hasher: Hasher
+    request: Request,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    hasher: Hasher,
 ) -> Response:
     """Show the create-asset form."""
     require(principal, Permission.ASSET_WRITE)
@@ -207,6 +246,9 @@ def new_asset_page(
         "status": AssetStatus.IN_STOCK.value,
         "org_id": str(principal.org_id or ""),
     }
+    device_id = optional_int(request.query_params.get("from_device"))
+    if device_id is not None:
+        values.update(_values_from_device(db, principal, device_id))
     return render(
         request, "assets/form.html", _form_context(db, principal, hasher, values=values)
     )
@@ -245,6 +287,13 @@ def create_asset(
         context = _form_context(db, principal, hasher, values=form, errors=exc.errors)
         return render(request, "assets/form.html", context, status_code=422)
     flash(request, f"Asset {asset.asset_tag} created.")
+    device_id = optional_int(form.get("from_device"))
+    if device_id is not None:
+        try:
+            IntuneLinkService(db, principal).link(device_id, asset.asset_tag)
+        except (NotFoundError, ValidationError):
+            db.rollback()
+            flash(request, "The asset was created but couldn't be linked.", "error")
     return RedirectResponse(f"/assets/{asset.id}", status_code=303)
 
 
@@ -318,6 +367,39 @@ def import_assets(
     )
 
 
+def _intune_context(
+    request: Request, db: Session, principal: Principal, asset: Asset
+) -> dict[str, Any] | None:
+    """What the asset page's Intune panel shows (IT staff, once connected)."""
+    settings: Settings = request.app.state.settings
+    if not settings.graph_configured or not principal.can(Permission.ASSET_VIEW_ALL):
+        return None
+    link = db.scalar(
+        select(AssetDeviceLink).where(AssetDeviceLink.asset_id == asset.id)
+    )
+    device = link.device if link else None
+    return {
+        "device": device,
+        "matched_by": MatchMethod(link.matched_by) if link else None,
+        "health": (
+            device_health(
+                device.is_compliant,
+                device.last_signin_at,
+                now=utcnow(),
+                stale_days=settings.intune_stale_days,
+            )
+            if device is not None and device.gone_since is None
+            else None
+        ),
+        "org_has_groups": has_active_groups(db, [asset.org_id]),
+        "reason_label": (
+            ExemptReason(asset.intune_exempt_reason).label
+            if asset.intune_exempt_reason in {r.value for r in ExemptReason}
+            else ""
+        ),
+    }
+
+
 @router.get("/{asset_id}")
 def asset_detail(
     request: Request, asset_id: RecordId, db: DbSession, principal: CurrentPrincipal
@@ -330,6 +412,7 @@ def asset_detail(
     context = {
         "asset": asset,
         "fields": fields,
+        "intune": _intune_context(request, db, principal, asset),
         "requests": RequestService(db, principal).for_asset(asset_id),
         "history": present_history(
             entries,
@@ -401,3 +484,89 @@ def update_asset(
         return render(request, "assets/form.html", context, status_code=409)
     flash(request, f"Asset {asset.asset_tag} saved.")
     return RedirectResponse(f"/assets/{asset.id}", status_code=303)
+
+
+def _intune_form_values(asset: Asset) -> dict[str, str]:
+    return {
+        "intune": "expected" if asset.intune_managed else "not_managed",
+        "intune_exempt_reason": asset.intune_exempt_reason,
+        "intune_exempt_note": asset.intune_exempt_note,
+        "version": str(asset.version),
+    }
+
+
+def _intune_form_context(
+    asset: Asset,
+    values: dict[str, str],
+    errors: dict[str, str] | None = None,
+    next_url: str = "",
+) -> dict[str, Any]:
+    return {
+        "asset": asset,
+        "values": values,
+        "errors": errors or {},
+        "reasons": [(r.value, r.label) for r in ExemptReason],
+        "next": next_url,
+    }
+
+
+@router.get("/{asset_id}/intune")
+def intune_form(
+    request: Request, asset_id: RecordId, db: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Ask whether the asset belongs in Intune, and if not, why."""
+    require(principal, Permission.ASSET_WRITE)
+    asset = AssetService(db, principal).get(asset_id)
+    values = _intune_form_values(asset)
+    if request.query_params.get("intune") == "not_managed":
+        values["intune"] = "not_managed"
+    next_url = safe_next(request.query_params.get("next") or f"/assets/{asset.id}")
+    return render(
+        request,
+        "assets/intune_form.html",
+        _intune_form_context(asset, values, next_url=next_url),
+    )
+
+
+@router.post("/{asset_id}/intune")
+def save_intune(
+    request: Request,
+    asset_id: RecordId,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    form: FormData,
+) -> Response:
+    """Save the asset's Intune expectation."""
+    service = AssetService(db, principal)
+    managed = form.get("intune") != "not_managed"
+    next_url = safe_next(form.get("next") or f"/assets/{asset_id}")
+    try:
+        asset = service.set_intune_management(
+            asset_id,
+            managed=managed,
+            reason=form.get("intune_exempt_reason", ""),
+            note=form.get("intune_exempt_note", ""),
+            expected_version=optional_int(form.get("version")) or 0,
+        )
+    except ValidationError as exc:
+        context = _intune_form_context(
+            service.get(asset_id), form, exc.errors, next_url
+        )
+        return render(request, "assets/intune_form.html", context, status_code=422)
+    except ConflictError:
+        db.expire_all()
+        asset = service.get(asset_id)
+        values = {**form, "version": str(asset.version)}
+        context = _intune_form_context(
+            asset, values, {"_conflict": "conflict"}, next_url
+        )
+        return render(request, "assets/intune_form.html", context, status_code=409)
+    flash(
+        request,
+        (
+            f"{asset.asset_tag} is expected in Intune."
+            if asset.intune_managed
+            else f"{asset.asset_tag} is marked not managed by Intune."
+        ),
+    )
+    return RedirectResponse(next_url, status_code=303)

@@ -69,7 +69,7 @@ properties on `:root`; use the token, never a new hex value.
 | Lines | `--line`, `--line-strong`, `--line-input` | Dividers, button borders, input borders (darker for 3:1 contrast) |
 | Accent | `--accent` `#4f46e5` (indigo), `-hover`, `-soft`, `-ink` | Primary buttons, links, focus ring, avatar, "IT" badge |
 | Danger | `--danger` `#b42318`, `-hover`, `-soft` | Destructive buttons, errors, required asterisk |
-| Status chips | `--chip-{blue,green,amber,grey,violet}` + `-bg` + `-dot` | Status chips and alerts only |
+| Status chips | `--chip-{blue,green,amber,red,grey,violet}` + `-bg` + `-dot` | Status chips, alerts, and the Fleet bar/legend swatches only |
 
 Status colour mapping (in `_macros.html`) — keep these consistent everywhere:
 
@@ -80,8 +80,23 @@ Status colour mapping (in `_macros.html`) — keep these consistent everywhere:
 | In repair | amber | Fulfilled | green |
 | Retired | grey | Rejected / Cancelled | grey |
 
-Violet is defined but currently unused; reserve it for a future status
-rather than decoration.
+Intune health and Fleet reconciliation buckets (`m.intune_health`, the
+`.fill-*` classes):
+
+| Bucket | Tone |
+|---|---|
+| Compliant | green |
+| Not seen recently | amber |
+| Non-compliant | red (`--chip-red*`; the only status red — `--danger` stays for errors and destructive actions) |
+| Not in Intune | grey dot |
+| Not managed | grey background, dashed outline (`.chip-outline`) |
+| Mismatched | blue |
+| Not in ITHub | violet |
+
+Violet is used only for **Not in ITHub**; keep it reserved for statuses rather
+than decoration. The Fleet colours are only CVD-distinguishable with their
+labels, so a bar always ships with its legend (or table) and every segment has
+a `<title>`.
 
 ### Typography
 
@@ -140,8 +155,11 @@ arrow-right-left, return → undo-2, other → circle-help.
 ### App shell (`base.html`)
 
 - **Sticky top bar** (52px, translucent white with blur): brand mark, main nav
-  (Queue/Home · Assets · Requests · Locations · Admin ▾), global search, and
+  (Queue/Home · Assets · Fleet · Requests · Locations · Admin ▾), global search, and
   the account menu (avatar with initials).
+- **Fleet** appears only when Intune is connected (`intune_enabled`) and the
+  user can see every asset (`ASSET_VIEW_ALL`); **Admin › Intune** needs
+  `ORG_MANAGE`.
 - Nav items appear only when the user has the permission (`can(P.…)`). The
   first item is labelled **Queue** for staff and **Home** for users — same URL,
   different landing page.
@@ -207,6 +225,10 @@ Reach for these before writing new CSS. Most have a macro in
 | History timeline | `m.history(items)` | Grouped by Today / Yesterday / date; long change lists collapse into `<details>` |
 | Comments | `requests/_comments.html` | Staff get an "IT" `.staff` badge |
 | Card list | `ul.cards` › `li.card-row` | The user home page's "Your equipment" |
+| Stat tiles | `ul.tiles` › `li.tile` (or `a.tile` when it opens a worklist) with `.tile-label`, `.tile-value`, `.tile-sub` | Fleet overview headline numbers; 5 → 3 → 2 columns as the page narrows |
+| Segmented bar | `m.fleet_bar(segments, label, tall=…)` + `m.bar_bracket(start, end, below=…)` | SVG rects sized with `x`/`width` attributes (the CSP forbids inline styles); 2px surface gap between parts, `<title>` per part, `role="img"` with a summary label |
+| Legend | `ul.legend` › `li` with `.swatch.fill-<bucket>` | Every segmented bar has one; numbers in `--ink`, labels in `--ink-2` |
+| Intune health | `m.intune_health(v)`, `m.device_name(device)` | Same never-hand-pick rule as the other status chips |
 
 ## Responsive behaviour
 
@@ -232,7 +254,9 @@ Two breakpoints, desktop-first:
     - `data-label="Owner"` to prefix a cell's value with its label.
   - `.hide-sm` / `.show-sm` swap inline text (e.g. "Assigned to me" → "Mine").
 
-When you add a table, check it at 375px wide before you're done.
+When you add a table, check it at 375px wide before you're done. (Headless
+Chrome/Edge won't open a window narrower than ~500px; frame the page in a
+375px-wide iframe instead of trusting `--window-size=375,…`.)
 
 ## Interaction patterns (htmx)
 

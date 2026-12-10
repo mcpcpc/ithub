@@ -1,0 +1,33 @@
+{% import "_macros.html" as m with context %}
+{% set scope = "&org_id=%d" % org_id if org_id else "" %}
+<nav class="tabs" aria-label="Fleet views">
+  {% for item in views %}
+  <a href="/fleet?view={{ item.view.value }}{{ scope }}"{% if item.view == view %} aria-current="page"{% endif %}>{{ item.view.label }}{% if item.count is not none %} <span class="badge">{{ item.count|num }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+
+<div class="result-meta">
+  <span aria-live="polite">
+    {%- if view != FleetView.OVERVIEW %}{{ page.total|num }} {{ "asset" if view in (FleetView.NON_COMPLIANT, FleetView.STALE, FleetView.NOT_IN_INTUNE, FleetView.NOT_MANAGED) else "device" }}{{ "" if page.total == 1 else "s" }}{% if q %} match{{ "es" if page.total == 1 else "" }}{% endif %} · {% endif -%}
+    <span class="as-of">{{ m.icon("clock", "icon icon-sm") }}
+    {%- if status.running %} Syncing with Intune now…
+    {%- elif status.last_sync %} As of <time datetime="{{ status.last_sync.finished_at|iso }}" title="{{ status.last_sync.finished_at|dt }}">{{ status.last_sync.finished_at|since }}</time>{% if status.next_sync %} · next sync {{ status.next_sync.strftime("%H:%M") }} UTC{% endif %}
+    {%- else %} Not synced yet{% endif %}</span>
+  </span>
+  {% if can(P.ASSET_WRITE) %}
+  <form method="post" action="/fleet/refresh" class="inline-form">
+    {{ m.csrf() }}
+    {% if org_id %}<input type="hidden" name="org_id" value="{{ org_id }}">{% endif %}
+    {% set blocked = status.running or status.refresh_available_at or status.over_budget %}
+    <button type="submit" class="btn btn-sm"{% if blocked %} disabled{% endif %}
+      {%- if status.refresh_available_at %} title="Available again at {{ status.refresh_available_at.strftime('%H:%M') }} UTC"{% elif status.over_budget %} title="Today's Graph request budget is used up"{% endif %}>
+      {{ m.icon("refresh-cw", "icon icon-sm") }}Refresh{% if org_id %} this org{% endif %}</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if view == FleetView.OVERVIEW %}
+  {% include "fleet/_overview.html" %}
+{% else %}
+  {% include "fleet/_list.html" %}
+{% endif %}

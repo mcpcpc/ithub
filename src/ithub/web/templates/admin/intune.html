@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Intune{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Intune</h1>
+    <p class="lede">Map Entra device groups to orgs. ITHub reads them from Microsoft Graph on a schedule and compares their devices with each org's assets.</p>
+  </div>
+  {% if configured %}
+  <div class="page-actions">
+    {% set blocked = status.running or status.refresh_available_at %}
+    <form method="post" action="/admin/intune/sync" class="inline-form">
+      {{ m.csrf() }}
+      <button type="submit" class="btn"{% if blocked %} disabled title="{{ 'A sync is running' if status.running else 'Available again at %s UTC' % status.refresh_available_at.strftime('%H:%M') }}"{% endif %}>{{ m.icon("refresh-cw") }}Sync now</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+{% if secret_days_left is not none and secret_days_left <= 30 %}
+<div class="alert {{ 'alert-error' if secret_days_left < 0 else 'alert-warning' }}" role="status">
+  {{ m.icon("triangle-alert") }}
+  <div>
+    <p><strong>{% if secret_days_left < 0 %}The client secret expired {{ -secret_days_left }} day{{ "" if secret_days_left == -1 else "s" }} ago.{% else %}The client secret expires in {{ secret_days_left }} day{{ "" if secret_days_left == 1 else "s" }}.{% endif %}</strong></p>
+    <p>Create a new secret for the app registration in Entra ID, set <code>ITHUB_GRAPH_CLIENT_SECRET</code> and <code>ITHUB_GRAPH_SECRET_EXPIRES</code>, and restart ITHub.</p>
+  </div>
+</div>
+{% endif %}
+
+<div class="split">
+  <div>
+    {% if not configured %}
+    <section class="panel" aria-labelledby="connect-heading">
+      <div class="panel-head"><h2 id="connect-heading">Connect to Microsoft Graph</h2></div>
+      <div class="panel-body">
+        <ol class="setup-steps">
+          <li>In Entra ID, register an app and grant it the <strong>application</strong> permissions <code>Device.Read.All</code>, <code>GroupMember.Read.All</code> and <code>DeviceManagementManagedDevices.Read.All</code>, with admin consent.</li>
+          <li>Create a client secret and note when it expires.</li>
+          <li>Set <code>ITHUB_GRAPH_TENANT_ID</code>, <code>ITHUB_GRAPH_CLIENT_ID</code>, <code>ITHUB_GRAPH_CLIENT_SECRET</code> and <code>ITHUB_GRAPH_SECRET_EXPIRES</code> (YYYY-MM-DD) in the server's environment, then restart ITHub.</li>
+          <li>Come back here to map device groups to orgs.</li>
+        </ol>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="section" aria-labelledby="groups-heading">
+      <div class="section-head"><h2 id="groups-heading">Device groups<span class="count">{{ groups|length }}</span></h2></div>
+      {% if groups %}
+      <div class="table-wrap">
+        <table class="table">
+          <caption class="visually-hidden">Intune device groups</caption>
+          <thead><tr><th scope="col">Group</th><th scope="col">Org</th><th scope="col" class="num">Devices</th><th scope="col">Synced</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for g in groups %}
+            <tr class="card-grid">
+              <td class="title-cell c-lead">{{ g.label }} {{ m.inactive(g.active) }}<span class="reason-sub">{{ g.display_name }}</span><span class="reason-sub object-id">{{ g.object_id }}</span></td>
+              <td class="c-line2">{{ g.org.name }}</td>
+              <td class="num hide-sm-cell">{{ g.device_count|num }}</td>
+              <td class="hide-sm-cell">{% if g.last_synced_at %}{{ m.age(g.last_synced_at) }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+              <td class="only-sm c-line3">{{ g.device_count|num }} devices · {% if g.last_synced_at %}synced {{ g.last_synced_at|since }}{% else %}not synced yet{% endif %}</td>
+              <td class="actions-cell c-trail">
+                {% if g.active %}
+                  {{ m.action_form("/admin/intune/groups/%d/active" % g.id, "Deactivate", "btn btn-ghost btn-sm", confirm="Stop syncing " ~ g.label ~ "? Its devices drop out of Fleet health at the next sync.") }}
+                {% else %}
+                  {{ m.action_form("/admin/intune/groups/%d/active" % g.id, "Reactivate", "btn btn-sm", fields={"active": "on"}) }}
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="table-wrap">{{ m.empty("shield", "No device groups yet", "Add an Entra device group below. An org can have several.") }}</div>
+      {% endif %}
+    </section>
+
+    {% if configured %}
+    <section class="section" aria-labelledby="add-heading">
+      <div class="section-head"><h2 id="add-heading">Add a device group</h2></div>
+      {{ m.error_summary(errors, labels) }}
+      {% if checked %}
+      <div class="alert alert-info" role="status">
+        {{ m.icon("circle-check") }}
+        <div>
+          <p><strong>Found “{{ checked.display_name }}”</strong></p>
+          <p>{% if checked.device_count is not none %}{{ checked.device_count|num }} device{{ "" if checked.device_count == 1 else "s" }}, nested groups included.{% else %}Graph didn't report a device count.{% endif %} Add it to start syncing.</p>
+        </div>
+      </div>
+      {% endif %}
+      <form method="post" action="/admin/intune/groups" class="panel" novalidate>
+        {{ m.csrf() }}
+        <div class="form-section">
+          {{ m.select("org_id", "Org", org_options, values, errors, required=true, blank="Pick an org") }}
+          {{ m.input("object_id", "Group object ID", values, errors, required=true, maxlength=36, placeholder="00000000-0000-0000-0000-000000000000", hint="In Entra ID → Groups → the group → Overview.") }}
+          {{ m.input("label", "Label", values, errors, maxlength=80, placeholder="Finance laptops", hint="Shown in ITHub. Defaults to the group's Entra name.") }}
+        </div>
+        <div class="form-actions">
+          <button type="submit" name="mode" value="check" class="btn">Check group</button>
+          <button type="submit" name="mode" value="add" class="btn btn-primary">{{ m.icon("plus") }}Add group</button>
+        </div>
+      </form>
+    </section>
+    {% endif %}
+
+    <section class="section" aria-labelledby="runs-heading">
+      <div class="section-head"><h2 id="runs-heading">Recent syncs</h2></div>
+      {% if runs %}
+      <div class="table-wrap">
+        <table class="table">
+          <caption class="visually-hidden">Recent Intune syncs</caption>
+          <thead><tr><th scope="col">Started</th><th scope="col">Outcome</th><th scope="col">Scope</th><th scope="col" class="num">Devices</th><th scope="col" class="num">Changes</th><th scope="col" class="num">Requests</th></tr></thead>
+          <tbody>
+            {% for r in runs %}
+            {% set tone = {"succeeded": "green", "failed": "red", "running": "blue"}.get(r.outcome, "grey") %}
+            <tr class="card-grid">
+              <td class="c-lead">{{ m.age(r.started_at) }}<span class="reason-sub">{{ {"schedule": "Scheduled", "refresh": "Refresh", "admin": "Sync now", "cli": "Command line"}.get(r.trigger, r.trigger) }}{{ " by " ~ r.actor.username if r.actor }}</span></td>
+              <td class="c-trail"><span class="chip chip-{{ tone }}">{{ r.outcome|capitalize }}</span>{% if r.error %}<span class="reason-sub">{{ r.error }}</span>{% endif %}</td>
+              <td class="hide-sm-cell">{{ r.org.name if r.org else "All orgs" }}</td>
+              <td class="num hide-sm-cell">{{ r.devices|num }}</td>
+              <td class="num hide-sm-cell">{{ r.changes|num }}</td>
+              <td class="num hide-sm-cell">{{ r.requests|num }}{% if r.waits %}<span class="reason-sub">{{ r.waits }} throttled</span>{% endif %}</td>
+              <td class="only-sm c-line3">{{ r.org.name if r.org else "All orgs" }} · {{ r.devices|num }} devices · {{ r.requests|num }} requests</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="table-wrap">{{ m.empty("history", "No syncs yet", "The first sync runs a few minutes after a group is added, or now with Sync now.") }}</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="panel" aria-label="Connection">
+    <div class="props-side">
+      <dl class="props">
+        <dt>Graph</dt><dd>{% if configured %}<span class="chip chip-green">Connected</span>{% else %}<span class="chip">Not connected</span>{% endif %}</dd>
+        <dt>Secret expires</dt><dd>{{ settings.graph_secret_expires.isoformat() if settings.graph_secret_expires else "Not set" }}</dd>
+        <dt>Matching</dt><dd>Device serial number = asset tag<span class="cell-sub">Spaces, dashes and case are ignored</span></dd>
+      </dl>
+    </div>
+    <div class="props-side">
+      <dl class="props">
+        <dt>Last sync</dt><dd>{% if status.last_sync %}{{ m.age(status.last_sync.finished_at) }}{% else %}<span class="muted">Never</span>{% endif %}</dd>
+        <dt>Schedule</dt><dd>{% if settings.intune_sync_enabled %}Every {{ "%g"|format(settings.intune_sync_interval_hours) }} h{% else %}Off{% endif %}</dd>
+        <dt>Requests today</dt><dd>{{ status.requests_today|num }} <span class="muted">of {{ status.budget|num }}</span><span class="cell-sub">Refreshes stop at the budget; scheduled syncs don't.</span></dd>
+        <dt>Not seen after</dt><dd>{{ settings.intune_stale_days }} days</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}

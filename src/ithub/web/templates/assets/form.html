@@ -26,12 +26,14 @@
 <form method="post" action="{{ '/assets/%d/edit' % asset.id if editing else '/assets/new' }}" class="panel" novalidate>
   {{ m.csrf() }}
   {% if editing %}<input type="hidden" name="version" value="{{ values.get('version', asset.version) }}">{% endif %}
+  {% if not editing and values.get("from_device") %}<input type="hidden" name="from_device" value="{{ values.from_device }}">
+  <div class="alert alert-info">{{ m.icon("info") }}<p>Filled in from the Intune device. Once you create the asset, it's linked to that device.</p></div>{% endif %}
 
   <div class="form-section">
     <h2>Details</h2>
-    <p class="hint">The asset tag is the label on the device. It's unique and stored in upper case.</p>
+    <p class="hint">The asset tag is the device's serial number{% if intune_enabled %}, which is how ITHub matches it to Intune{% endif %}. It's unique and stored in upper case.</p>
     <div class="form-grid">
-      {{ m.input("asset_tag", "Asset tag", values, errors, required=true, maxlength=64, placeholder="FIN-LAPTOP-1042", saved=saved, autofocus=not editing) }}
+      {{ m.input("asset_tag", "Asset tag", values, errors, required=true, maxlength=64, placeholder="5CG1234XYZ", saved=saved, autofocus=not editing) }}
       {{ m.input("name", "Name / model", values, errors, maxlength=200, placeholder="Latitude 7450 laptop", saved=saved) }}
       {% set status_options = [] %}{% for st in statuses %}{% set _ = status_options.append((st.value, st.label)) %}{% endfor %}
       {{ m.select("status", "Status", status_options, values, errors, required=true, saved=saved) }}

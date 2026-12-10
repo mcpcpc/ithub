@@ -13,6 +13,7 @@ from ithub.domain.roles import Role
 from ithub.services.asset_csv import (
     CORE_COLUMNS,
     FILE_ERROR_LINE,
+    INTUNE_COLUMNS,
     AssetCsvService,
     from_cell,
     to_cell,
@@ -97,7 +98,10 @@ class ExportTests(CsvServiceTestCase):
         add_asset(self.session, "LAP-2", w.org_b, w.location, status="in_stock")
         rows = _rows(self.service().export(AssetFilters()))
         header = list(rows[0])
-        self.assertEqual(header, [*CORE_COLUMNS, "serial", "mac", "leased", "ram_gb"])
+        self.assertEqual(
+            header,
+            [*CORE_COLUMNS, *INTUNE_COLUMNS, "serial", "mac", "leased", "ram_gb"],
+        )
         self.assertEqual(
             rows[0],
             {
@@ -108,6 +112,8 @@ class ExportTests(CsvServiceTestCase):
                 "location": "A Room",
                 "owner": "user1",
                 "version": "1",
+                "intune": "expected",
+                "intune_reason": "",
                 "serial": "SN1",
                 "mac": "",
                 "leased": "yes",
@@ -192,6 +198,39 @@ class ImportTests(CsvServiceTestCase):
             _csv(f"{HEADER}", "LAP-9,Laptop,in_stock,ORGA,A Room,")
         )
         self.assertIs(self.asset("LAP-9").custom_fields["leased"], False)
+
+    def test_intune_columns_update_the_flag(self):
+        add_asset(self.session, "LAP-1", self.world.org_a, self.org_a_room)
+        add_asset(self.session, "LAP-2", self.world.org_a, self.org_a_room)
+        result = self.service().import_csv(
+            _csv(
+                "asset_tag,intune,intune_reason",
+                "LAP-1,not_managed,",
+                "LAP-2,maybe,",
+            )
+        )
+        self.assertFalse(result.applied)
+        self.assertEqual(
+            sorted(p.column for p in result.problems), ["intune", "intune_reason"]
+        )
+        result = self.service().import_csv(
+            _csv(
+                "asset_tag,intune,intune_reason",
+                "LAP-1,Not managed,engineering",
+                "LAP-2,,",
+            )
+        )
+        self.assertTrue(result.applied)
+        asset = self.asset("LAP-1")
+        self.assertEqual(
+            (asset.intune_managed, asset.intune_exempt_reason), (False, "engineering")
+        )
+        self.assertTrue(self.asset("LAP-2").intune_managed)
+        result = self.service().import_csv(
+            _csv("asset_tag,intune,intune_reason", "LAP-1,expected,")
+        )
+        self.assertTrue(result.applied)
+        self.assertTrue(self.asset("LAP-1").intune_managed)
 
     def test_update_keeps_missing_columns_and_clears_empty_cells(self):
         w = self.world

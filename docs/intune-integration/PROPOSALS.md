@@ -213,3 +213,17 @@ Removed devices are kept, with `gone_since` set, so "left *IMG Lab workstations*
 - Outbound calls go only to `login.microsoftonline.com` and `graph.microsoft.com`. Pages never reach Graph.
 - `primary_user_upn` is personal data: show it truncated in the UI, never log it, and leave it out of CSV export unless asked.
 - Tenant and client IDs aren't secrets, but keep them out of the repo and these docs anyway. They belong in `.env`.
+
+## Proposal A as built
+
+Proposal A shipped with the setup pages and the "Not managed by Intune" flag. Where the build differs from the sections above:
+
+- **Group setup lives in one place**, Admin → Intune, rather than on each org's page. It also shows the connection, the secret's expiry, the request budget and the last 20 sync runs.
+- **Device details have their own page** (`/fleet/devices/{id}`) instead of a side inspector. It's where devices get linked to assets by hand, unlinked, or turned into a new asset (`/assets/new?from_device=…` prefills the serial as the asset tag, plus model and org).
+- **The asset tag is the serial number.** Assets are tagged with the device's serial, so the sync matches Intune's `serialNumber` against the asset tag. There's no separate serial field or setting. Matching ignores case, spaces and dashes and skips placeholder serials; two tags that differ only by those separators match neither. On the first real sync, 112 of 125 device serials equalled an asset tag. Assets tagged some other way get linked by hand, and hand links are never overridden. This also answers open question 2.
+- **"Mismatched" became its own bucket**: enrolled devices whose asset is retired, in stock, marked not managed, or in another org. Before, these had no home.
+- **No group filter on the Fleet page.** The org filter, plus the groups column in the worklists, covered what it was meant for.
+- **No new dependency.** The Graph client uses the standard library's `urllib`, with an allowlist of the two Microsoft hosts.
+- **Primary user UPNs are shown in full** to IT staff on the device page and in worklists, because they need them to contact the user. They aren't logged or exported to CSV.
+- **Devices that leave every group are kept**, marked with when they left (open question 6 is still open), and drop out of every count.
+- `ithub intune-sync` runs a sync from the command line.
