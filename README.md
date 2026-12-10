@@ -4,6 +4,7 @@ IT asset management and request tracking for medium-to-large organizations.
 
 - **Assets**: a unique asset tag, assigned org, installation location, owner, status, and admin-defined metadata (MAC address, serial number, and so on). Edits use optimistic locking, so two technicians can't silently overwrite each other.
 - **CSV import and export**: managers and administrators download the asset list (with its current filters) as CSV, edit it in a spreadsheet, and import it back to create or update many assets at once.
+- **Fleet health (Intune)**: optional. ITHub reads each org's Entra device groups from Microsoft Graph on a schedule, matches each device to the asset whose tag is its serial number, and shows coverage, non-compliant and stale devices, devices with no asset record, and assets missing from Intune.
 - **Requests**: users raise new-asset, repair, transfer, return or other requests. IT staff assign them, work them (open → in progress → fulfilled / rejected) and discuss them in comments.
 - **RBAC**: administrator, manager (IT technician) and user roles. Regular users only see assets in their own org (or assigned to them) and only their own requests.
 - **Event-driven**: every change emits a domain event through a transactional outbox. Handlers build the audit log and send notifications.
@@ -20,7 +21,8 @@ Technicians land on the request queue (oldest first, one-click "Take it"). The h
 | Create / edit / retire assets, fill in metadata values | | ✓ | ✓ |
 | Import and export assets as CSV | | ✓ | ✓ |
 | Maintain installation locations | | own org's | all, including shared |
-| Manage orgs | | | ✓ |
+| See Fleet health, refresh it, link devices to assets | | ✓ | ✓ |
+| Manage orgs; map Intune groups to orgs | | | ✓ |
 | Define metadata fields | | | ✓ |
 | Submit requests; comment on / cancel their own | ✓ | ✓ | ✓ |
 | See all requests, assign them, change their status | | ✓ | ✓ |
@@ -51,6 +53,22 @@ Records a user may not see return **404**, not 403, so their existence isn't rev
 - Each created or updated asset gets its usual audit history entry, attributed to whoever imported the file.
 - Files may be comma- or semicolon-separated, and must be UTF-8 and at most 1 MB (about 5,000 assets); split bigger ones.
 - On export, text starting with `=`, `+`, `-` or `@` gets a leading `'`, so spreadsheets don't run it as a formula. Import removes the `'` again.
+
+## Fleet health (Intune)
+
+The **Fleet** page compares each org's assets with the devices in its Entra ID device groups (nested groups included). It is read-only towards Microsoft: ITHub never changes anything in Entra or Intune.
+
+**Connect it** (once):
+
+1. In Entra ID, register an app and grant it the *application* permissions `Device.Read.All`, `GroupMember.Read.All` and `DeviceManagementManagedDevices.Read.All`, with admin consent. Create a client secret.
+2. Set `ITHUB_GRAPH_TENANT_ID`, `ITHUB_GRAPH_CLIENT_ID`, `ITHUB_GRAPH_CLIENT_SECRET` and, so ITHub can warn before it lapses, `ITHUB_GRAPH_SECRET_EXPIRES` (`YYYY-MM-DD`). Restart ITHub.
+3. **Admin → Intune**: add each device group's object ID and the org it belongs to (*Check group* shows its name and device count first). An org can have several groups. *Sync now* fetches them straight away.
+
+**How often it calls Graph.** Pages never call Graph; they read the snapshot the last sync stored. A full sync runs every 6 hours (`ITHUB_INTUNE_SYNC_INTERVAL_HOURS`) and costs about one request per group per 999 devices, plus one `$batch` request per 20 *new* devices to look up their serial numbers (details are refreshed weekly). Managers can refresh one org or all of them from the Fleet page, at most once per 15 minutes per scope, and refreshes stop for the day after 500 requests (`ITHUB_INTUNE_DAILY_REQUEST_BUDGET`). Throttled requests wait as long as Graph's `Retry-After` asks. Every run is listed under Admin → Intune with its request count. `ithub intune-sync` runs one from the command line.
+
+**What the Fleet page counts.** Deployed and in-repair assets in orgs that have groups. Assets are tagged with the device's serial number, so an asset is *matched* when a device whose serial is its tag (ignoring case, spaces and dashes) is in one of its org's groups, and then *compliant*, *non-compliant*, or *not seen recently* (no sign-in for `ITHUB_INTUNE_STALE_DAYS`, default 30). Other buckets: *Not in Intune* (with the reason; an asset whose tag isn't its serial lands here until someone links it by hand), *Not in ITHub* (a device with no asset; create the asset from the device page), *Mismatched* (enrolled, but the asset is retired, in stock, marked not managed, or in another org), and *Not managed* — assets someone marked as not expected in Intune (engineering kit, offline devices), which stay out of the coverage figure. Links can also be made or removed by hand from a device's page; a device unlinked by hand isn't re-linked by serial.
+
+The snapshot stores device names, models, compliance, last sign-in and the primary user's UPN, and nothing else from Graph.
 
 ## Run with Docker
 
@@ -90,6 +108,13 @@ All settings are environment variables:
 | `ITHUB_SESSION_MAX_AGE` | `28800` | Session lifetime in seconds (8 h) |
 | `ITHUB_DISPATCH_INTERVAL` | `1.0` | Seconds between outbox delivery runs |
 | `ITHUB_PAGE_SIZE` | `50` | Rows per page in lists |
+| `ITHUB_GRAPH_TENANT_ID`, `ITHUB_GRAPH_CLIENT_ID`, `ITHUB_GRAPH_CLIENT_SECRET` | empty (Fleet off) | The Entra app registration ITHub reads Intune data with |
+| `ITHUB_GRAPH_SECRET_EXPIRES` | — | The client secret's expiry date; Admin → Intune warns 30 days ahead |
+| `ITHUB_INTUNE_SYNC_ENABLED` | `true` | Run the scheduled sync in-process |
+| `ITHUB_INTUNE_SYNC_INTERVAL_HOURS` | `6` | Hours between scheduled syncs |
+| `ITHUB_INTUNE_REFRESH_COOLDOWN_MINUTES` | `15` | Minimum gap between manual refreshes of the same scope |
+| `ITHUB_INTUNE_DAILY_REQUEST_BUDGET` | `500` | Graph requests per 24 h after which manual refreshes stop |
+| `ITHUB_INTUNE_STALE_DAYS` | `30` | Days without a sign-in before a device counts as not seen recently |
 
 ## CI/CD
 
@@ -161,12 +186,13 @@ src/ithub/
                 request state machine, domain events (no I/O)
   services/     one service per aggregate: checks permissions, applies rules, writes rows
                 and the outbox event in the same transaction
+  integrations/ Microsoft Graph client (stdlib HTTP, retries, $batch); tests use a fake
   events/       EventBus protocol + in-process bus, transactional outbox + dispatcher, handlers
   db/           engine (SQLite pragmas: WAL, foreign keys) and ORM models
   auth/         Argon2 hashing, CSRF, FastAPI dependencies (current user, require_permission)
   web/          routes, Jinja2 templates, static files
   main.py       composition root (create_app)
-  cli.py        `ithub migrate`, `ithub create-admin`
+  cli.py        `ithub migrate`, `ithub create-admin`, `ithub intune-sync`
 migrations/     Alembic migrations
 tests/          unittest suites; tests/fixtures/ has fakes and fake data
 ```
