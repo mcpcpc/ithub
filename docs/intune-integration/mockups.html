@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intune integration mockups · ITHub</title>
+<link rel="stylesheet" href="../../src/ithub/web/static/app.css">
+<style>
+  /* Mockup-only chrome (labels, notes, frames) plus the few new components the
+     proposals would add to app.css: stat tiles, segmented bars, legend, inspector. */
+  body { padding-bottom: 80px; }
+  .mock-index, .screen, .intro, .group-title { width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 0 var(--gutter); }
+  .mock-index { margin-top: 28px; }
+  .mock-index ol { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .mock-index a { display: inline-block; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12.5px; color: var(--ink-2); }
+  .mock-index a b { font: 600 11px var(--font-mono); margin-right: 4px; color: var(--ink); }
+  .intro { margin-top: 24px; }
+  .screen { margin-top: 44px; scroll-margin-top: 16px; }
+  .group-title { margin-top: 64px; padding-top: 24px; }
+  .group-title::before { content: ""; display: block; border-top: 1px solid var(--line-strong); margin-bottom: 24px; }
+  .group-title h2 { font-size: 17px; }
+  .group-title p { color: var(--ink-2); margin-top: 4px; max-width: 780px; }
+  .screen-label { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .screen-label .pill { font: 600 11px/18px var(--font-mono); padding: 0 8px; border-radius: 999px; background: var(--ink); color: #fff; }
+  .pill.a { background: var(--accent); } .pill.b { background: #067647; } .pill.c { background: #93370d; } .pill.s { background: #475467; }
+  .frame { border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; background: var(--bg); box-shadow: 0 10px 30px -18px rgb(16 24 40 / .35); }
+  .frame .topbar { position: static; }
+  .frame .topbar-inner { max-width: none; }
+  .frame main { padding: 24px var(--gutter) 32px; max-width: none; }
+  .note { margin-top: 10px; padding: 10px 14px; border-left: 3px solid #7a5af8; background: var(--chip-violet-bg); color: #3e1c96; font-size: 12.5px; border-radius: 0 6px 6px 0; line-height: 1.55; }
+  .note b { font-weight: 600; }
+  .note + .note { margin-top: 6px; }
+  .stack { display: grid; gap: 16px; }
+  .src { font-size: 12px; color: var(--ink-3); display: inline-flex; gap: 6px; align-items: center; }
+  .row-gap { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* Flow diagram */
+  .flow { display: grid; grid-template-columns: 1fr 24px 1.35fr 24px 1.15fr 24px 1.2fr; align-items: stretch; gap: 0; }
+  .flow .box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 12.5px; color: var(--ink-2); }
+  .flow .box h3 { font-size: 13px; color: var(--ink); margin-bottom: 4px; display: flex; gap: 6px; align-items: center; }
+  .flow .box ul { display: grid; gap: 3px; }
+  .flow .box li::before { content: "· "; color: var(--ink-3); }
+  .flow .box.plain li::before { content: none; }
+  .flow .box.plain li + li { margin-top: 6px; }
+  .flow .arrow { display: grid; place-items: center; color: var(--ink-3); }
+  .flow .box.hot { border-color: #b2ddff; background: var(--chip-blue-bg); }
+  .flow .box.db { border-color: #c7c3fa; background: var(--accent-soft); }
+  .flow-foot { display: grid; grid-template-columns: 1fr 24px 1.35fr 24px 1.15fr 24px 1.2fr; margin-top: 6px; font: 500 11.5px var(--font-mono); color: var(--ink-3); }
+  .flow-foot span:nth-child(1) { grid-column: 2 / 5; text-align: center; color: var(--chip-blue); }
+  .flow-foot span:nth-child(2) { grid-column: 6 / 8; text-align: center; color: var(--chip-green); }
+
+  /* Stat tiles */
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 2px; color: inherit; }
+  a.tile:hover { text-decoration: none; border-color: var(--line-strong); background: #fcfcfd; }
+  .tile dt { font-size: 12px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+  .tile dd { font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .tile .sub { font-size: 12px; color: var(--ink-3); }
+  .tile .delta-bad { color: var(--danger); font-weight: 500; }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+  /* Segmented bars */
+  .seg { display: flex; gap: 2px; width: 100%; }
+  .seg > span { min-width: 2px; }
+  .seg.tall > span { height: 28px; border-radius: 4px; display: flex; align-items: center; padding-left: 8px; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: visible; }
+  .seg.thin > span { height: 8px; }
+  .seg.thin > span:first-child { border-radius: 999px 0 0 999px; } .seg.thin > span:last-child { border-radius: 0 999px 999px 0; }
+  .s-ok { background: #17b26a; } .s-stale { background: #f79009; } .s-bad { background: #f04438; }
+  .s-miss { background: #98a2b3; } .s-only { background: var(--accent); }
+  .s-exempt { background: repeating-linear-gradient(135deg, #e4e7ec 0 4px, #f2f4f7 4px 8px); color: var(--ink-2) !important; box-shadow: inset 0 0 0 1px #d0d5dd; }
+  .s-none { background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--line); }
+  .bracket { display: flex; font-size: 12px; color: var(--ink-2); }
+  .bracket > span { border: 1px solid var(--line-strong); height: 8px; }
+  .bracket.top > span.b { border-bottom: 0; border-radius: 4px 4px 0 0; }
+  .bracket.bot > span.b { border-top: 0; border-radius: 0 0 4px 4px; }
+  .bracket > span.gap { border: 0; }
+  .bracket-label { display: flex; font-size: 12px; color: var(--ink-2); }
+  .bracket-label b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font-size: 12.5px; color: var(--ink-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .legend i.s-exempt { box-shadow: inset 0 0 0 1px #98a2b3; }
+  .legend b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .bar-cell { width: 34%; min-width: 180px; }
+
+  /* Explorer worklist + inspector */
+  .work { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .table tr.sel { background: var(--accent-soft) !important; box-shadow: inset 3px 0 0 var(--accent); }
+  .inspector .panel-head { padding: 12px 16px; }
+  .inspector .props-side { padding: 14px 16px; }
+  .inspector .props { grid-template-columns: 104px minmax(0, 1fr); }
+  .inspector .actions { display: grid; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
+  .popover { margin: 6px 0 10px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-menu); }
+  .popover .form-grid { gap: 0 12px; }
+  .popover .field { margin-bottom: 10px; }
+  .popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  td.pop-cell { height: auto !important; padding: 0 12px !important; background: #fafafb; }
+  .chip-red { background: var(--danger-soft); color: var(--danger); } .chip-red::before { background: #f04438; }
+  .chip-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-2); }
+  .chip-outline::before { display: none; }
+  .badge-n { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .states { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .states h4 { font-size: 12px; color: var(--ink-3); font-weight: 500; margin: 0 0 6px 2px; }
+  .kv-mini { display: flex; gap: 28px; flex-wrap: wrap; }
+  .kv-mini div { display: grid; gap: 2px; } .kv-mini dt { font-size: 12px; color: var(--ink-3); } .kv-mini dd { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meter { height: 8px; border-radius: 999px; background: var(--surface-sunken); overflow: hidden; margin-top: 6px; }
+  .meter > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+  .check-result { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); background: var(--chip-green-bg); color: var(--chip-green); font-size: 12.5px; border: 1px solid #abefc6; margin: 0 20px 16px; }
+  .rec { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .rec .panel-body { font-size: 13px; color: var(--ink-2); }
+  .rec h3 { color: var(--ink); margin-bottom: 4px; }
+  .nav-demo { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  .frame.phone { background: var(--surface); }
+  .phone .topbar-inner { justify-content: space-between; }
+  .phone-burger { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  .phone-menu { position: static; width: auto; margin: 8px; box-shadow: var(--shadow-menu); animation: none; }
+  .phone-menu a { height: 40px; }
+  .phone-menu a.here { background: var(--surface-sunken); font-weight: 500; }
+  .empty p { max-width: 420px; margin: 0 auto; }
+  .empty .btn .icon { width: 16px; height: 16px; margin: 0; color: inherit; }
+  .rec .phase { font: 600 11px var(--font-mono); color: var(--accent-ink); }
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<!-- Lucide icons v1.86.0, ISC License, Copyright (c) Lucide Icons and Contributors. See LICENSE-lucide.txt -->
+<symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" /> <path d="m17 8-5-5-5 5" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></symbol>
+<symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /> <path d="M12 5v14" /></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></symbol>
+<symbol id="i-log-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 17 5-5-5-5" /> <path d="M21 12H9" /> <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+<symbol id="i-triangle-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></symbol>
+<symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z" /> <path d="M20.054 15.987H3.946" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /> <circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="i-building-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12h4" /> <path d="M10 8h4" /> <path d="M14 21v-3a2 2 0 0 0-4 0v3" /> <path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" /> <path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" /></symbol>
+<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /> <circle cx="12" cy="7" r="4" /></symbol>
+<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <path d="M16 3.128a4 4 0 0 1 0 7.744" /> <path d="M22 21v-2a4 4 0 0 0-3-3.87" /> <circle cx="9" cy="7" r="4" /></symbol>
+<symbol id="i-list-checks" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5h8" /> <path d="M13 12h8" /> <path d="M13 19h8" /> <path d="m3 17 2 2 4-4" /> <path d="m3 7 2 2 4-4" /></symbol>
+<symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /> <path d="M12 7v5l4 2" /></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" /></symbol>
+<symbol id="i-arrow-right-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4" /> <path d="M20 7H4" /> <path d="m8 21-4-4 4-4" /> <path d="M4 17h16" /></symbol>
+<symbol id="i-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" /></symbol>
+<symbol id="i-package" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></symbol>
+<symbol id="i-undo-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11" /></symbol>
+<symbol id="i-circle-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /> <path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5" /> <path d="M12 17h.01" /></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></symbol>
+<symbol id="i-clipboard-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1" /> <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /> <path d="M12 11h4" /> <path d="M12 16h4" /> <path d="M8 11h.01" /> <path d="M8 16h.01" /></symbol>
+<symbol id="i-message-square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /></symbol>
+<symbol id="i-sliders-horizontal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3" /> <path d="M12 19H3" /> <path d="M14 3v4" /> <path d="M16 17v4" /> <path d="M21 12h-9" /> <path d="M21 19h-5" /> <path d="M21 5h-7" /> <path d="M8 10v4" /> <path d="M8 12H3" /></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" /> <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" /> <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" /> <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" /></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /> <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></symbol>
+<symbol id="i-circle-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /> <path d="m15 9-6 6" /> <path d="m9 9 6 6" /></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></symbol>
+<symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7" /> <path d="M19 12H5" /></symbol>
+<symbol id="i-external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16" /> <path d="M4 12h16" /> <path d="M4 19h16" /></symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></symbol>
+<symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /> <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /> <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /> <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /> <path d="m2 2 20 20" /></symbol>
+<symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3" /> <path d="M3 5V19A9 3 0 0 0 21 19V5" /> <path d="M3 12A9 3 0 0 0 21 12" /></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /> <path d="M12 6v6l4 2" /></symbol>
+</svg>
+
+<div class="mock-index">
+  <h1>Intune / Entra ID integration: design proposals</h1>
+  <p class="lede muted" style="margin-top:4px;max-width:820px">Companion to <a href="PROPOSALS.md"><code>PROPOSALS.md</code></a>, which has the reasoning, the Graph call budget and the data model. Grey frames are ITHub pages drawn with the app's real stylesheet; purple notes are design annotations. All numbers are illustrative.</p>
+  <ol>
+    <li><a href="#flow"><b>0</b>How data flows</a></li>
+    <li><a href="#a1"><b>A1</b>Fleet in the nav</a></li>
+    <li><a href="#a2"><b>A2</b>Fleet overview</a></li>
+    <li><a href="#a3"><b>A3</b>Worklist + inspector</a></li>
+    <li><a href="#a4"><b>A4</b>Reconcile: not in Intune</a></li>
+    <li><a href="#b1"><b>B1</b>Asset list column</a></li>
+    <li><a href="#b2"><b>B2</b>Asset page panel</a></li>
+    <li><a href="#c1"><b>C1</b>Queue health card</a></li>
+    <li><a href="#c2"><b>C2</b>Drift in history</a></li>
+    <li><a href="#s1"><b>S1</b>Org → Intune groups</a></li>
+    <li><a href="#s2"><b>S2</b>Sync &amp; API budget</a></li>
+  </ol>
+</div>
+
+<!-- ======================= 0 · FLOW ======================= -->
+<section class="screen" id="flow">
+  <div class="screen-label"><span class="pill">0</span><h2>The one decision every proposal shares: pages never call Graph</h2></div>
+  <div class="flow">
+    <div class="box hot plain"><h3><svg class="icon"><use href="#i-cloud"/></svg>Microsoft Graph</h3>
+      <ul><li><code>groups/{id}/transitiveMembers/…device</code><br>compliance, last sign-in, OS</li><li><code>deviceManagement/managedDevices</code><br>serial, last check-in, user</li></ul></div>
+    <div class="arrow"><svg class="icon"><use href="#i-chevron-right"/></svg></div>
+    <div class="box"><h3><svg class="icon"><use href="#i-clock"/></svg>Sync job (in-process, like the outbox dispatcher)</h3>
+      <ul><li>Scheduled sweep every 6 h (setting)</li><li>"Refresh" per org, 15 min cooldown</li><li>Serial lookups only for <i>new</i> devices</li><li>Honors 429 <code>Retry-After</code>; one run at a time</li></ul></div>
+    <div class="arrow"><svg class="icon"><use href="#i-chevron-right"/></svg></div>
+    <div class="box db"><h3><svg class="icon"><use href="#i-database"/></svg>ITHub snapshot (SQLite)</h3>
+      <ul><li><code>intune_devices</code></li><li><code>intune_groups</code> (per org)</li><li>asset ↔ device links</li><li><code>intune_sync_runs</code></li></ul></div>
+    <div class="arrow"><svg class="icon"><use href="#i-chevron-right"/></svg></div>
+    <div class="box"><h3><svg class="icon"><use href="#i-laptop"/></svg>Every page reads the snapshot</h3>
+      <ul><li>Fleet (A)</li><li>Asset list &amp; asset page (B)</li><li>Queue card, history, alerts (C)</li></ul></div>
+  </div>
+  <div class="flow-foot"><span>~7–10 Graph requests per sweep for ~1,100 devices</span><span>0 Graph requests per page view</span></div>
+  <p class="note"><b>Why a snapshot:</b> the API cost then depends on the number of <i>groups and the schedule</i>, never on how many people open pages. It also makes filtering, sorting, CSV export and history plain SQL, and keeps ITHub usable when Graph is slow or the secret has expired (pages show "as of" the last good sync). See <code>PROPOSALS.md</code> § Data strategy for the per-view "live lookup" alternative and why it isn't recommended.</p>
+</section>
+
+<!-- ======================================================= -->
+<div class="group-title"><h2><span class="pill a" style="font:600 11px/18px var(--font-mono);padding:0 8px;border-radius:999px;color:#fff;vertical-align:2px">A</span> Proposal A: Fleet, the fleet health home for managers and admins (your idea, refined)</h2>
+<p>A top-level <b>Fleet</b> page that answers "how healthy is our fleet, and how does it line up with Intune?". It sits in the main nav beside Assets rather than behind a button, because it's a destination in its own right: the place a manager or admin goes to check on the fleet. It is still the smallest footprint: existing pages don't change, so it can ship first and prove the matching is right before Intune state shows up anywhere else.</p></div>
+
+<!-- ======================= A1 ======================= -->
+<section class="screen" id="a1">
+  <div class="screen-label"><span class="pill a">A1</span><h2>Navigation: Fleet gets its own nav item (shown here on first run)</h2></div>
+  <div class="nav-demo">
+  <div class="frame">
+    <header class="topbar"><div class="topbar-inner"><a class="brand"><span class="brand-mark"><svg class="icon"><use href="#i-layers"/></svg></span>ITHub</a><nav class="nav"><a>Queue</a><a>Assets</a><a aria-current="page">Fleet</a><a>Requests</a><a>Locations</a><a>Admin <svg class="icon icon-sm"><use href="#i-chevron-down"/></svg></a></nav><form class="topbar-search"><svg class="icon"><use href="#i-search"/></svg><input type="search" placeholder="Tag, serial, MAC or #request"><span class="kbd">/</span></form></div></header>
+    <main>
+      <div class="page-header"><div><h1>Fleet health</h1><p class="lede">How your assets line up with Intune: compliance, coverage and gaps.</p></div></div>
+      <div class="table-wrap"><div class="empty">
+        <svg class="icon"><use href="#i-shield"/></svg>
+        <h3>Connect your first Intune group</h3>
+        <p>Add an Entra device group to an org and ITHub will compare its devices with that org's assets after the next sync.</p>
+        <a class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>Add an Intune group</a>
+      </div></div>
+    </main>
+  </div>
+  <div class="frame phone">
+    <header class="topbar"><div class="topbar-inner"><a class="brand"><span class="brand-mark"><svg class="icon"><use href="#i-layers"/></svg></span>ITHub</a><span class="phone-burger"><svg class="icon"><use href="#i-menu"/></svg></span></div></header>
+    <div class="menu-panel phone-menu">
+      <a><svg class="icon"><use href="#i-inbox"/></svg>Queue</a>
+      <a><svg class="icon"><use href="#i-laptop"/></svg>Assets</a>
+      <a class="here"><svg class="icon"><use href="#i-shield"/></svg>Fleet</a>
+      <a><svg class="icon"><use href="#i-clipboard-list"/></svg>Requests</a>
+      <a><svg class="icon"><use href="#i-map-pin"/></svg>Locations</a>
+    </div>
+  </div>
+  </div>
+  <p class="note"><b>Order and name:</b> <i>Queue · Assets · Fleet · Requests · Locations · Admin</i>. Fleet sits next to Assets because they describe the same things from two angles (the record vs. its live health). The nav label is the one word "Fleet"; the page title says "Fleet health". The URL is <code>/fleet</code>. On phones it joins the menu with the shield icon.</p>
+  <p class="note"><b>Who sees it:</b> managers and admins (<code>ASSET_VIEW_ALL</code>); regular users don't. Admins see it from day one, with this first-run state pointing to the group setup (S1), so the feature can be discovered. Managers see it once at least one group is configured, so they never land on an empty page.</p>
+  <p class="note"><b>No count badge in the nav.</b> A number on every page of the app turns into wallpaper within a week, and a permanently red nav item trains people to ignore red. The urgent numbers live on the Fleet page itself and, in phase 3, on the Queue's health card (C1). <b>Queue stays the managers' landing page:</b> it's the work to do, while Fleet is the state of things. The Assets page no longer needs its own button; once phase 2 lands, its Intune column and filter (B1) link the two.</p>
+</section>
+
+<!-- ======================= A2 ======================= -->
+<section class="screen" id="a2">
+  <div class="screen-label"><span class="pill a">A2</span><h2>Fleet: overview</h2></div>
+  <div class="frame">
+    <header class="topbar"><div class="topbar-inner"><a class="brand"><span class="brand-mark"><svg class="icon"><use href="#i-layers"/></svg></span>ITHub</a><nav class="nav"><a>Queue</a><a>Assets</a><a aria-current="page">Fleet</a><a>Requests</a><a>Locations</a><a>Admin <svg class="icon icon-sm"><use href="#i-chevron-down"/></svg></a></nav></div></header>
+    <main>
+      <div class="page-header">
+        <div><h1>Fleet health</h1><p class="lede">How deployed and in-repair assets line up with their org's Intune groups.</p></div>
+        <div class="page-actions">
+          <span class="src" title="Scheduled sync, 41 s, 9 Graph requests"><svg class="icon icon-sm"><use href="#i-clock"/></svg>As of today 06:00 · next 12:00</span>
+          <button class="btn"><svg class="icon"><use href="#i-refresh-cw"/></svg>Refresh</button>
+        </div>
+      </div>
+      <form class="toolbar">
+        <div class="filters">
+          <div class="field"><select><option>All orgs</option><option>Imaging Eng</option><option>Service</option><option>Manufacturing</option><option>Corporate IT</option></select></div>
+          <div class="field"><select><option>All Intune groups</option></select></div>
+        </div>
+      </form>
+
+      <dl class="tiles">
+        <div class="tile"><dt>Intune coverage</dt><dd>97.2%</dd><span class="sub">1,098 of 1,130 assets expected in Intune</span></div>
+        <a class="tile" href="#a3"><dt><span class="sdot s-bad"></span>Non-compliant</dt><dd>34</dd><span class="sub"><span class="delta-bad">+3</span> since yesterday</span></a>
+        <a class="tile" href="#a3"><dt><span class="sdot s-stale"></span>Not seen 30+ days</dt><dd>22</dd><span class="sub">Compliant, but no recent sign-in</span></a>
+        <a class="tile" href="#a3"><dt><span class="sdot s-only"></span>In Intune, not in ITHub</dt><dd>36</dd><span class="sub">Devices with no asset record</span></a>
+        <a class="tile" href="#a4"><dt><span class="sdot s-miss"></span>In ITHub, not in Intune</dt><dd>32</dd><span class="sub">Plus 222 marked not managed</span></a>
+      </dl>
+
+      <section class="panel" style="margin-top:16px">
+        <div class="panel-head"><h2>Reconciliation</h2><span class="src">ITHub assets and Intune group devices, matched by serial number</span></div>
+        <div class="panel-body">
+          <div class="bracket-label"><span style="flex:1352"><b>1,352</b> ITHub assets</span><span style="flex:36"></span></div>
+          <div class="bracket top"><span class="b" style="flex:1352"></span><span class="gap" style="flex:36"></span></div>
+          <div class="seg tall" role="img" aria-label="Reconciliation of 1,388 devices: 222 not managed, 32 missing from Intune, 1,042 compliant, 22 not seen in 30 days, 34 non-compliant, 36 only in Intune">
+            <span class="s-exempt" style="flex:222" title="Not managed by Intune (marked): 222">16%</span>
+            <span class="s-miss" style="flex:32" title="In ITHub, not in Intune: 32"></span>
+            <span class="s-ok" style="flex:1042" title="Matched and compliant: 1,042">75%</span>
+            <span class="s-stale" style="flex:22" title="Matched, not seen 30+ days: 22"></span>
+            <span class="s-bad" style="flex:34" title="Matched, non-compliant: 34"></span>
+            <span class="s-only" style="flex:36" title="In Intune, not in ITHub: 36"></span>
+          </div>
+          <div class="bracket bot"><span class="gap" style="flex:254"></span><span class="b" style="flex:1134"></span></div>
+          <div class="bracket-label"><span style="flex:254"></span><span style="flex:1134;text-align:right"><b>1,134</b> devices in Intune groups</span></div>
+          <div class="legend">
+            <span><i class="s-exempt"></i>Not managed (marked) <b>222</b></span>
+            <span><i class="s-miss"></i>In ITHub, not in Intune <b>32</b></span>
+            <span><i class="s-ok"></i>Compliant <b>1,042</b></span>
+            <span><i class="s-stale"></i>Not seen 30+ days <b>22</b></span>
+            <span><i class="s-bad"></i>Non-compliant <b>34</b></span>
+            <span><i class="s-only"></i>In Intune, not in ITHub <b>36</b></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>By org<span class="count">4</span></h2></div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Org</th><th class="bar-cell">Breakdown</th><th class="num">Coverage</th><th class="num">Non-compliant</th><th class="num">Not seen 30+ d</th><th class="num">Not in ITHub</th><th class="num">Not in Intune</th><th class="num">Groups</th></tr></thead>
+          <tbody>
+            <tr><td><a>Imaging Eng</a></td><td class="bar-cell"><div class="seg thin"><span class="s-exempt" style="flex:41"></span><span class="s-miss" style="flex:11"></span><span class="s-ok" style="flex:561"></span><span class="s-stale" style="flex:12"></span><span class="s-bad" style="flex:15"></span><span class="s-only" style="flex:24"></span></div></td><td class="num">98.2%</td><td class="num"><a>15</a></td><td class="num"><a>12</a></td><td class="num"><a>24</a></td><td class="num"><a>11</a></td><td class="num">2</td></tr>
+            <tr><td><a>Service</a></td><td class="bar-cell"><div class="seg thin"><span class="s-exempt" style="flex:9"></span><span class="s-miss" style="flex:5"></span><span class="s-ok" style="flex:283"></span><span class="s-stale" style="flex:6"></span><span class="s-bad" style="flex:7"></span><span class="s-only" style="flex:9"></span></div></td><td class="num">98.3%</td><td class="num"><a>7</a></td><td class="num"><a>6</a></td><td class="num"><a>9</a></td><td class="num"><a>5</a></td><td class="num">2</td></tr>
+            <tr><td><a>Manufacturing</a></td><td class="bar-cell"><div class="seg thin"><span class="s-exempt" style="flex:172"></span><span class="s-miss" style="flex:16"></span><span class="s-ok" style="flex:198"></span><span class="s-stale" style="flex:4"></span><span class="s-bad" style="flex:12"></span><span class="s-only" style="flex:3"></span></div></td><td class="num">93.0%</td><td class="num"><a>12</a></td><td class="num"><a>4</a></td><td class="num"><a>3</a></td><td class="num"><a>16</a></td><td class="num">3</td></tr>
+            <tr><td>Corporate IT</td><td class="bar-cell"><div class="seg thin"><span class="s-none" style="flex:1"></span></div></td><td class="num muted" colspan="5">No Intune groups yet · <a>Add one</a></td><td class="num">0</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </main>
+  </div>
+  <p class="note"><b>Reading the bar:</b> it is the Venn diagram of "ITHub assets" and "devices in this org's Intune groups" laid flat, so the two failure directions sit at opposite ends and the healthy middle is the overlap. Segments carry a 2px gap, every colour has a legend label with its count, and the org table below is the accessible table view of the same numbers. Hover shows exact counts. <b>Coverage</b> excludes assets marked "Not managed", which is what keeps engineering assets from dragging the number down forever.</p>
+  <p class="note"><b>Refresh</b> re-syncs only the orgs in the current filter, is disabled for 15 min after any run (tooltip says until when), and runs in the background: the page swaps in new numbers via htmx when it finishes. Every tile and count links to the worklist (A3) pre-filtered.</p>
+</section>
+
+<!-- ======================= A3 ======================= -->
+<section class="screen" id="a3">
+  <div class="screen-label"><span class="pill a">A3</span><h2>Fleet: worklist with a device inspector</h2></div>
+  <div class="frame">
+    <main>
+      <nav class="crumbs"><a>Fleet</a><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg><span>Non-compliant</span></nav>
+      <nav class="tabs">
+        <a>Overview</a>
+        <a aria-current="page">Non-compliant <span class="badge">34</span></a>
+        <a>Not seen 30+ d <span class="badge">22</span></a>
+        <a>Not in ITHub <span class="badge">36</span></a>
+        <a>Not in Intune <span class="badge">32</span></a>
+        <a>Not managed <span class="badge">222</span></a>
+        <a>All devices <span class="badge">1,134</span></a>
+      </nav>
+      <form class="toolbar">
+        <div class="field search-field"><svg class="icon"><use href="#i-search"/></svg><input type="search" placeholder="Tag, hostname, serial or user"></div>
+        <div class="filters"><div class="field"><select><option>All orgs</option></select></div><div class="field"><select><option>All Intune groups</option></select></div></div>
+      </form>
+      <div class="result-meta"><span>34 devices · longest non-compliant first</span><span class="result-links"><a><svg class="icon icon-sm"><use href="#i-download"/></svg>Export CSV</a></span></div>
+      <div class="work">
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Asset</th><th>Hostname</th><th>Org</th><th>Owner</th><th>Non-compliant</th><th>Last check-in</th></tr></thead>
+          <tbody>
+            <tr><td><a class="tag">WS-00881</a><span class="cell-sub"><span class="chip chip-amber">In repair</span></span></td><td><span class="tag">GEHC-WS00881</span></td><td>Service</td><td class="muted">—</td><td>41 days</td><td class="muted">29 Oct</td></tr>
+            <tr class="sel"><td><a class="tag">LT-03977</a></td><td><span class="tag">GEHC-LT03977</span></td><td>Imaging Eng</td><td>asmith</td><td>9 days</td><td>Today 05:12</td></tr>
+            <tr><td><a class="tag">MF-11820</a></td><td><span class="tag">MFG-HMI-0112</span></td><td>Manufacturing</td><td class="muted">—</td><td>5 days</td><td>Yesterday</td></tr>
+            <tr><td><a class="tag">LT-02210</a><span class="cell-sub">Disabled in Entra</span></td><td><span class="tag">GEHC-LT02210</span></td><td>Service</td><td>rlee</td><td>3 days</td><td>6 Dec</td></tr>
+            <tr><td><a class="tag">LT-04102</a></td><td><span class="tag">GEHC-LT04102</span></td><td>Imaging Eng</td><td>bkhan</td><td>2 days</td><td>Today 04:40</td></tr>
+          </tbody>
+        </table></div>
+        <aside class="panel inspector">
+          <div class="panel-head"><h2><span class="tag">GEHC-LT03977</span></h2><button class="btn btn-ghost btn-sm" aria-label="Close"><svg class="icon icon-sm"><use href="#i-x"/></svg></button></div>
+          <div class="props-side"><dl class="props">
+            <dt>Compliance</dt><dd><span class="chip chip-red">Non-compliant</span><span class="cell-sub">since 1 Dec</span></dd>
+            <dt>Entra account</dt><dd><span class="chip chip-green">Enabled</span></dd>
+            <dt>Model</dt><dd>Dell Inc. · Latitude 5440</dd>
+            <dt>Serial</dt><dd class="mono">7HQ2MX1</dd>
+            <dt>OS</dt><dd>Windows 11 · 10.0.22631</dd>
+            <dt>Primary user</dt><dd>asmith@…</dd>
+            <dt>Last check-in</dt><dd>Today 05:12</dd>
+            <dt>Groups</dt><dd>IMG Engineering laptops</dd>
+          </dl></div>
+          <div class="props-side"><dl class="props">
+            <dt>ITHub asset</dt><dd><a class="tag">LT-03977</a> <span class="chip chip-green">Deployed</span></dd>
+            <dt>Matched by</dt><dd>Serial number</dd>
+          </dl></div>
+          <div class="actions">
+            <a class="btn"><svg class="icon"><use href="#i-wrench"/></svg>Raise a request for LT-03977</a>
+            <a class="btn btn-ghost"><svg class="icon"><use href="#i-external-link"/></svg>Open in Intune admin center</a>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <p class="note"><b>One page, many questions.</b> Each tab is a saved filter over the same snapshot, so tile clicks, the org table and bookmarks all land here with the URL as state (<code>/fleet?view=noncompliant&amp;org=2</code>), exactly like the asset list's filters today. Clicking a row opens the inspector (an htmx partial, no Graph call); on phones it becomes a full page.</p>
+  <p class="note"><b>Action, not just status:</b> "Raise a request" prefills a repair request for the matched asset, so the existing queue, assignment and comments handle the follow-up. "Open in Intune admin center" deep-links using the managed device ID; ITHub never tries to remediate devices itself (the app's permissions are read-only, which is right).</p>
+</section>
+
+<!-- ======================= A4 ======================= -->
+<section class="screen" id="a4">
+  <div class="screen-label"><span class="pill a">A4</span><h2>Fleet: reconciling in both directions</h2></div>
+  <div class="frame">
+    <main>
+      <nav class="tabs">
+        <a>Overview</a><a>Non-compliant <span class="badge">34</span></a><a>Not seen 30+ d <span class="badge">22</span></a><a>Not in ITHub <span class="badge">36</span></a>
+        <a aria-current="page">Not in Intune <span class="badge">32</span></a><a>Not managed <span class="badge">222</span></a><a>All devices <span class="badge">1,134</span></a>
+      </nav>
+      <p class="muted" style="margin:0 2px 10px;font-size:13px">Deployed or in-repair assets whose serial number wasn't found in their org's Intune groups.</p>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Asset</th><th>Name</th><th>Org</th><th>Serial</th><th>Why it's here</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td><a class="tag">WS-00733</a></td><td>Precision 5860</td><td>Imaging Eng</td><td class="mono">3PLX9Q2</td><td>Left <i>IMG Lab workstations</i> on 12 Nov<span class="cell-sub">Was matched for 214 days</span></td><td class="actions-cell"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link…</button><button class="btn btn-ghost btn-sm"><svg class="icon icon-sm"><use href="#i-eye-off"/></svg>Not managed…</button></td></tr>
+          <tr><td><a class="tag">TS-00412</a></td><td>Keysight test station</td><td>Manufacturing</td><td class="mono">MY6104A2</td><td>Never seen in Intune</td><td class="actions-cell"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link…</button><button class="btn btn-sm" aria-expanded="true"><svg class="icon icon-sm"><use href="#i-eye-off"/></svg>Not managed…</button></td></tr>
+          <tr><td colspan="6" class="pop-cell">
+            <div class="popover">
+              <div class="form-grid">
+                <div class="field"><label>Reason<span class="req">*</span></label><select><option>Engineering / test equipment</option><option>Offline or air-gapped</option><option>No OS (peripheral, appliance)</option><option>Managed by another tool</option><option>Other</option></select></div>
+                <div class="field"><label>Note</label><input type="text" value="Line 4 tester, runs vendor image, not domain-joined"></div>
+              </div>
+              <div class="popover-actions"><span class="hint" style="margin-right:auto;align-self:center">Recorded in TS-00412's history. Undo from the asset's page or the <i>Not managed</i> tab.</span><button class="btn btn-ghost btn-sm">Cancel</button><button class="btn btn-primary btn-sm">Mark not managed</button></div>
+            </div>
+          </td></tr>
+          <tr><td><a class="tag">LT-05012</a></td><td>Latitude 7450</td><td>Service</td><td class="muted">—</td><td>No serial number recorded<span class="cell-sub">Add one to match automatically</span></td><td class="actions-cell"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link…</button><button class="btn btn-ghost btn-sm"><svg class="icon icon-sm"><use href="#i-eye-off"/></svg>Not managed…</button></td></tr>
+          <tr><td><a class="tag">LT-04890</a></td><td>Latitude 5440</td><td>Imaging Eng</td><td class="mono">5RT7KD1</td><td>Found in <i>SVC Field devices</i><span class="cell-sub">Another org's group: wrong org?</span></td><td class="actions-cell"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-arrow-right-left"/></svg>Transfer…</button><button class="btn btn-ghost btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link anyway</button></td></tr>
+        </tbody>
+      </table></div>
+
+      <div style="height:20px"></div>
+      <nav class="tabs" style="margin-bottom:10px"><a aria-current="page">Not in ITHub <span class="badge">36</span></a></nav>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Hostname</th><th>Serial</th><th>Model</th><th>Group → org</th><th>Primary user</th><th>First seen</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td><span class="tag">GEHC-LT05120</span></td><td class="mono">4JD8PL2</td><td>Latitude 7450</td><td>IMG Engineering laptops<span class="cell-sub">Imaging Eng</span></td><td>jpatel@…</td><td>Today</td><td class="actions-cell"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Create asset</button><button class="btn btn-ghost btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link…</button></td></tr>
+          <tr><td><span class="tag">DESKTOP-8F2KQ1</span></td><td class="mono">CN0X44</td><td>OptiPlex 7010</td><td>SVC Field devices<span class="cell-sub">Service</span></td><td class="muted">—</td><td>28 Nov</td><td class="actions-cell"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Create asset</button><button class="btn btn-ghost btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link…</button></td></tr>
+        </tbody>
+      </table></div>
+    </main>
+  </div>
+  <p class="note"><b>"Why it's here" is the key column.</b> A bare "not found" list gets ignored; telling the technician <i>which</i> of four situations they're in (dropped out of a group, never enrolled, no serial to match on, sitting in another org's group) tells them what to do next, and each reason gets its own action.</p>
+  <p class="note"><b>"Not managed"</b> is the answer to engineering assets: a per-asset flag with a reason, set here, on the asset form, or in bulk via CSV import (a new <code>intune</code> column: <code>expected</code> / <code>not_managed</code>). It moves the asset out of this list and out of the coverage denominator, it's audited, and it's reversible. <b>Create asset</b> opens the normal New asset form prefilled (serial, model, org from the group), so validation, audit and events all go through <code>AssetService</code>.</p>
+</section>
+
+<!-- ======================================================= -->
+<div class="group-title"><h2><span class="pill b" style="font:600 11px/18px var(--font-mono);padding:0 8px;border-radius:999px;color:#fff;vertical-align:2px">B</span> Proposal B: Intune state woven into the pages people already use</h2>
+<p>Instead of (or after) a separate view, compliance shows up where technicians already look: a column and filter on the asset list, a panel on the asset page. Same snapshot, same matching; the difference is discoverability. Fleet users have to go and look; these surfaces are seen in passing.</p></div>
+
+<!-- ======================= B1 ======================= -->
+<section class="screen" id="b1">
+  <div class="screen-label"><span class="pill b">B1</span><h2>Asset list: Intune column and filter</h2></div>
+  <div class="frame">
+    <main>
+      <div class="page-header"><div><h1>Assets</h1><p class="lede">Every tracked asset.</p></div></div>
+      <form class="toolbar">
+        <div class="field search-field"><svg class="icon"><use href="#i-search"/></svg><input type="search" placeholder="Tag, name, serial or MAC"></div>
+        <div class="filters">
+          <div class="field"><select><option>Any status</option></select></div>
+          <div class="field"><select><option>Any org</option></select></div>
+          <div class="field"><select data-active><option>Intune: needs attention</option><option>Any Intune state</option><option>Compliant</option><option>Non-compliant</option><option>Not seen 30+ days</option><option>Not in Intune</option><option>Not managed</option></select></div>
+        </div>
+      </form>
+      <div class="result-meta"><span>88 assets match</span><span class="result-links"><a>Clear filters</a><a><svg class="icon icon-sm"><use href="#i-download"/></svg>Export CSV</a></span></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Asset tag</th><th>Name</th><th>Status</th><th>Org</th><th>Owner</th><th>Intune</th></tr></thead>
+        <tbody>
+          <tr><td><a class="tag">WS-00881</a></td><td>Precision 3680</td><td><span class="chip chip-amber">In repair</span></td><td>Service</td><td>—</td><td><span class="chip chip-red">Non-compliant</span></td></tr>
+          <tr><td><a class="tag">LT-03977</a></td><td>Latitude 5440</td><td><span class="chip chip-green">Deployed</span></td><td>Imaging Eng</td><td>asmith</td><td><span class="chip chip-red">Non-compliant</span></td></tr>
+          <tr><td><a class="tag">LT-01544</a></td><td>Latitude 5430</td><td><span class="chip chip-green">Deployed</span></td><td>Imaging Eng</td><td>mchen</td><td><span class="chip chip-amber">Not seen 44 d</span></td></tr>
+          <tr><td><a class="tag">WS-00733</a></td><td>Precision 5860</td><td><span class="chip chip-green">Deployed</span></td><td>Imaging Eng</td><td>lgarcia</td><td><span class="chip">Not in Intune</span></td></tr>
+          <tr><td><a class="tag">TS-00398</a></td><td>NI PXIe chassis</td><td><span class="chip chip-green">Deployed</span></td><td>Manufacturing</td><td>—</td><td><span class="chip chip-outline">Not managed</span></td></tr>
+        </tbody>
+      </table></div>
+    </main>
+  </div>
+  <p class="note">The column and filter are a <code>LEFT JOIN</code> on the asset↔device link, so they page, sort and export like any other column. "Needs attention" = non-compliant + not seen + not in Intune, i.e. everything except Compliant and Not managed. The column appears only when Intune is configured, and only for staff; regular users don't see it. CSV export gains read-only <code>intune_state</code> / <code>intune_last_seen</code> columns that import ignores.</p>
+</section>
+
+<!-- ======================= B2 ======================= -->
+<section class="screen" id="b2">
+  <div class="screen-label"><span class="pill b">B2</span><h2>Asset page: the Intune panel and its other states</h2></div>
+  <div class="frame">
+    <main>
+      <nav class="crumbs"><a>Assets</a><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg><span>LT-03977</span></nav>
+      <div class="page-header">
+        <div><div class="record-title"><h1 class="tag">LT-03977</h1><span class="chip chip-green">Deployed</span><span class="chip chip-red">Non-compliant</span></div><p class="lede">Latitude 5440</p></div>
+        <div class="page-actions"><a class="btn"><svg class="icon"><use href="#i-wrench"/></svg>Raise a request</a><a class="btn btn-primary"><svg class="icon"><use href="#i-pencil"/></svg>Edit</a></div>
+      </div>
+      <div class="split">
+        <div>
+          <div class="alert alert-warning"><svg class="icon"><use href="#i-triangle-alert"/></svg><p><strong>Non-compliant for 9 days.</strong> Intune has reported this device failing its compliance policy since 1 Dec.</p></div>
+          <section class="panel"><div class="panel-head"><h2>Metadata</h2></div><div class="panel-body"><dl class="meta-list"><div><dt>Serial number</dt><dd>7HQ2MX1</dd></div><div><dt>MAC address</dt><dd class="mono">5C:BA:EF:04:21:7A</dd></div></dl></div></section>
+        </div>
+        <div class="stack">
+          <aside class="panel"><div class="props-side"><dl class="props"><dt>Location</dt><dd>Bldg 1 · Desk 214</dd><dt>Org</dt><dd>Imaging Eng <span class="muted">IMG</span></dd><dt>Owner</dt><dd>Alex Smith<span class="cell-sub">asmith</span></dd></dl></div></aside>
+          <aside class="panel">
+            <div class="panel-head"><h2>Intune</h2><a class="btn btn-ghost btn-sm" title="Open in Intune admin center"><svg class="icon icon-sm"><use href="#i-external-link"/></svg>Open</a></div>
+            <div class="props-side"><dl class="props">
+              <dt>Compliance</dt><dd><span class="chip chip-red">Non-compliant</span></dd>
+              <dt>Hostname</dt><dd><span class="tag">GEHC-LT03977</span></dd>
+              <dt>OS</dt><dd>Windows 11 · 10.0.22631</dd>
+              <dt>Last check-in</dt><dd>Today 05:12</dd>
+              <dt>Primary user</dt><dd>asmith@…</dd>
+              <dt>Group</dt><dd>IMG Engineering laptops</dd>
+              <dt>Matched by</dt><dd>Serial number</dd>
+            </dl>
+            <p class="src" style="margin-top:12px"><svg class="icon icon-sm"><use href="#i-clock"/></svg>As of today 06:00</p></div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="states" style="margin-top:16px">
+    <div><h4>State 2 · Expected, not found</h4>
+      <aside class="panel"><div class="panel-head"><h2>Intune</h2></div><div class="props-side">
+        <p style="font-size:13px"><span class="chip">Not in Intune</span></p>
+        <p class="muted" style="font-size:12.5px;margin:8px 0 12px">Serial <span class="mono">MY6104A2</span> isn't in any of Manufacturing's 3 Intune groups.</p>
+        <div class="row-gap"><button class="btn btn-sm"><svg class="icon icon-sm"><use href="#i-link"/></svg>Link a device…</button><button class="btn btn-ghost btn-sm"><svg class="icon icon-sm"><use href="#i-eye-off"/></svg>Not managed…</button></div>
+      </div></aside></div>
+    <div><h4>State 3 · Not managed (marked)</h4>
+      <aside class="panel"><div class="panel-head"><h2>Intune</h2></div><div class="props-side">
+        <dl class="props"><dt>Status</dt><dd><span class="chip chip-outline">Not managed</span></dd><dt>Reason</dt><dd>Engineering / test equipment<span class="cell-sub">"Line 4 tester, vendor image"</span></dd><dt>Marked by</dt><dd>mczigler · 10 Dec</dd></dl>
+        <button class="link-btn" style="margin-top:12px;font-size:13px">Expect it in Intune again</button>
+      </div></aside></div>
+    <div><h4>State 4 · Org has no Intune groups</h4>
+      <aside class="panel"><div class="panel-head"><h2>Intune</h2></div><div class="props-side">
+        <p class="muted" style="font-size:12.5px">Corporate IT has no Intune groups, so this asset isn't checked.</p>
+        <p style="margin-top:10px;font-size:13px"><a>Add a group</a> <span class="muted">(admins)</span></p>
+      </div></aside></div>
+  </div>
+  <p class="note"><b>Zero Graph calls to render.</b> The header chip only appears for problems (non-compliant, not seen); a healthy device doesn't add noise to the title. "Matched by" makes the link explainable; "Link a device…" is a manual override (search the snapshot by hostname or serial) that the sync then preserves.</p>
+</section>
+
+<!-- ======================================================= -->
+<div class="group-title"><h2><span class="pill c" style="font:600 11px/18px var(--font-mono);padding:0 8px;border-radius:999px;color:#fff;vertical-align:2px">C</span> Proposal C: exception-driven: ITHub tells you, you don't go looking</h2>
+<p>Builds on the snapshot's history: when a device's state changes between syncs, ITHub records a domain event. That turns Intune into another source of work in the queue rather than a dashboard to check.</p></div>
+
+<!-- ======================= C1 ======================= -->
+<section class="screen" id="c1">
+  <div class="screen-label"><span class="pill c">C1</span><h2>Device health card on the technician queue</h2></div>
+  <div class="frame">
+    <main>
+      <div class="page-header"><div><h1>Queue</h1><p class="lede">Open requests, oldest first.</p></div></div>
+      <section class="panel" style="margin-bottom:16px">
+        <div class="panel-head"><h2 style="display:flex;gap:8px;align-items:center"><svg class="icon"><use href="#i-shield"/></svg>Device health</h2><span class="src">As of 06:00 · <a>Open Fleet</a></span></div>
+        <div class="panel-body"><dl class="kv-mini">
+          <div><dt>Non-compliant</dt><dd><a>34</a> <span class="chip chip-red" style="vertical-align:4px">+3 today</span></dd></div>
+          <div><dt>Not seen 30+ days</dt><dd><a>22</a></dd></div>
+          <div><dt>Disabled in Entra, still deployed</dt><dd><a>2</a></dd></div>
+          <div><dt>In Intune, not in ITHub</dt><dd><a>36</a></dd></div>
+        </dl></div>
+      </section>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Request</th><th>Asset</th><th>Status</th><th>Requester</th></tr></thead>
+        <tbody>
+          <tr><td><span class="muted">#212</span> Non-compliant for 7+ days<span class="cell-sub"><span class="chip chip-violet">Auto · Intune</span></span></td><td><a class="tag">LT-03977</a></td><td><span class="chip chip-blue">Open</span></td><td class="muted">ITHub</td></tr>
+          <tr><td><span class="muted">#209</span> Screen flickers after dock</td><td><a class="tag">LT-04102</a></td><td><span class="chip chip-blue">Open</span></td><td>bkhan</td></tr>
+        </tbody>
+      </table></div>
+    </main>
+  </div>
+  <p class="note">Auto-raised requests are opt-in per org, deduplicated (none while one is open for that asset), attributed to a system actor, and the threshold (7 days) is a setting. Start with the card and notifications only; turn on auto-requests once the noise level is known.</p>
+</section>
+
+<!-- ======================= C2 ======================= -->
+<section class="screen" id="c2">
+  <div class="screen-label"><span class="pill c">C2</span><h2>Intune changes in the asset's History</h2></div>
+  <div class="frame">
+    <main>
+      <section class="panel audit-panel"><div class="panel-body">
+        <h3 class="timeline-day">1 Dec</h3>
+        <ol class="timeline">
+          <li><span class="dot"></span><div><p class="what"><strong>Intune</strong> <span class="muted">· 06:00 sync</span></p><div class="changes"><span><span class="label">Compliance</span>Compliant<span class="arrow">→</span>Non-compliant</span></div></div></li>
+        </ol>
+        <h3 class="timeline-day" style="margin-top:16px">28 Nov</h3>
+        <ol class="timeline">
+          <li><span class="dot"></span><div><p class="what"><strong>Intune</strong> <span class="muted">· 12:00 sync</span></p><div class="changes"><span><span class="label">Matched</span>GEHC-LT03977 by serial number</span></div></div></li>
+          <li><span class="dot"></span><div><p class="what"><strong>mczigler</strong> <span class="muted">· edited</span></p><div class="changes"><span><span class="label">Owner</span>—<span class="arrow">→</span>asmith</span></div></div></li>
+        </ol>
+      </div></section>
+    </main>
+  </div>
+  <p class="note">New <code>DeviceComplianceChanged</code> / <code>DeviceLinked</code> / <code>DeviceLeftGroup</code> domain events go through the existing <code>record_event</code> outbox, so <code>AuditLogHandler</code> and <code>NotificationHandler</code> pick them up with no new plumbing. Only meaningful transitions emit events; "last check-in moved" never does.</p>
+</section>
+
+<!-- ======================================================= -->
+<div class="group-title"><h2><span class="pill s" style="font:600 11px/18px var(--font-mono);padding:0 8px;border-radius:999px;color:#fff;vertical-align:2px">S</span> Setup, needed by every proposal</h2>
+<p>Admins map Entra groups to orgs (an org can have several) and can see what the sync is doing and costing.</p></div>
+
+<!-- ======================= S1 ======================= -->
+<section class="screen" id="s1">
+  <div class="screen-label"><span class="pill s">S1</span><h2>Admin → Orgs → Imaging Eng → Intune groups</h2></div>
+  <div class="frame">
+    <main>
+      <nav class="crumbs"><a>Orgs</a><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg><span>Imaging Eng</span></nav>
+      <div class="page-header"><div><h1>Imaging Eng <span class="tag muted">IMG</span></h1><p class="lede">Devices in these Entra groups (including nested groups) are compared with this org's assets.</p></div></div>
+      <section class="section" style="margin-top:0">
+        <div class="section-head"><h2>Intune groups<span class="count">3</span></h2></div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Group</th><th>Object ID</th><th class="num">Devices</th><th>Last synced</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            <tr><td>IMG Engineering laptops</td><td><span class="tag">620f4e42-17bf-41e0-af23-45c913e9d6bd</span></td><td class="num">412</td><td>Today 06:00</td><td class="actions-cell"><button class="btn btn-ghost btn-sm">Deactivate</button></td></tr>
+            <tr><td>IMG Lab workstations</td><td><span class="tag">b1d7…e04a</span></td><td class="num">188</td><td>Today 06:00</td><td class="actions-cell"><button class="btn btn-ghost btn-sm">Deactivate</button></td></tr>
+            <tr><td>IMG Kiosks <span class="chip">Inactive</span></td><td><span class="tag">3c90…7f12</span></td><td class="num muted">—</td><td class="muted">Not synced</td><td class="actions-cell"><button class="btn btn-sm">Reactivate</button></td></tr>
+          </tbody>
+        </table></div>
+        <form class="panel" style="margin-top:12px"><div class="form-section"><div class="form-grid">
+          <div class="field"><label>Group object ID<span class="req">*</span></label><input type="text" value="9e4a0c1d-55b2-4d8e-9a77-0c2f4b6e81aa"><span class="hint">Entra admin center → Groups → the group → Overview → Object ID.</span></div>
+          <div class="field"><label>Label</label><input type="text" value="IMG Remote laptops"><span class="hint">Filled in from Entra; change it if you like.</span></div>
+        </div></div>
+        <div class="check-result"><svg class="icon"><use href="#i-circle-check"/></svg><div><strong>Found "IMG-Remote-Laptops-Dyn"</strong> · dynamic device group · 57 devices. 0 are already in another org's group.</div></div>
+        <div class="form-actions"><button type="button" class="btn">Check group</button><button type="button" class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>Add group</button></div></form>
+      </section>
+    </main>
+  </div>
+  <p class="note"><b>Check group</b> is the only Graph call this page makes: one <code>GET /groups/{id}?$select=displayName,groupTypes</code> plus a <code>$count</code> of device members. It catches typos (a user group instead of a device group, a wrong tenant) before the first sync, and warns when a device would land in two orgs.</p>
+</section>
+
+<!-- ======================= S2 ======================= -->
+<section class="screen" id="s2">
+  <div class="screen-label"><span class="pill s">S2</span><h2>Admin → Intune sync: status and API budget</h2></div>
+  <div class="frame">
+    <main>
+      <div class="page-header">
+        <div><h1>Intune sync</h1><p class="lede">ITHub copies device status from Microsoft Graph on a schedule. Pages never call Graph directly.</p></div>
+        <div class="page-actions"><button class="btn btn-primary" disabled title="Available again at 10:47"><svg class="icon"><use href="#i-refresh-cw"/></svg>Sync all now · 11 min</button></div>
+      </div>
+      <div class="split">
+        <div>
+          <section class="panel"><div class="panel-body">
+            <dl class="kv-mini">
+              <div><dt>Groups</dt><dd>7</dd></div><div><dt>Devices</dt><dd>1,134</dd></div><div><dt>Matched to assets</dt><dd>1,098</dd></div><div><dt>Graph requests, last 24 h</dt><dd>61</dd></div>
+            </dl>
+            <div style="margin-top:16px;font-size:12.5px;color:var(--ink-2)">Daily request budget: 61 of 500<div class="meter"><span style="width:12.2%"></span></div><span class="hint">Soft cap (setting). Scheduled runs always go; manual refreshes stop at the cap.</span></div>
+          </div></section>
+          <section class="section">
+            <div class="section-head"><h2>Recent runs</h2></div>
+            <div class="table-wrap"><table class="table">
+              <thead><tr><th>Started</th><th>Trigger</th><th>Outcome</th><th class="num">Devices</th><th class="num">Changes</th><th class="num">Requests</th><th class="num">Duration</th></tr></thead>
+              <tbody>
+                <tr><td>Today 10:32</td><td>Refresh · Imaging Eng<span class="cell-sub">mczigler</span></td><td><span class="chip chip-green">Succeeded</span></td><td class="num">600</td><td class="num">2</td><td class="num">3</td><td class="num">9 s</td></tr>
+                <tr><td>Today 06:00</td><td>Schedule</td><td><span class="chip chip-green">Succeeded</span></td><td class="num">1,134</td><td class="num">5</td><td class="num">9</td><td class="num">41 s</td></tr>
+                <tr><td>Today 00:00</td><td>Schedule</td><td><span class="chip chip-amber">Throttled</span><span class="cell-sub">Waited 30 s (Retry-After), finished</span></td><td class="num">1,131</td><td class="num">1</td><td class="num">11</td><td class="num">1 m 52 s</td></tr>
+                <tr><td>Yesterday 18:00</td><td>Schedule</td><td><span class="chip chip-red">Failed</span><span class="cell-sub">401: client secret expired or revoked</span></td><td class="num muted">—</td><td class="num muted">—</td><td class="num">1</td><td class="num">1 s</td></tr>
+              </tbody>
+            </table></div>
+          </section>
+        </div>
+        <aside class="panel">
+          <div class="props-side"><dl class="props">
+            <dt>Schedule</dt><dd>Every 6 h<span class="cell-sub">Next: today 12:00</span></dd>
+            <dt>Refresh cooldown</dt><dd>15 min per org</dd>
+            <dt>Stale after</dt><dd>30 days without sign-in</dd>
+            <dt>Match on</dt><dd>Serial number field<span class="cell-sub">then MAC address</span></dd>
+          </dl></div>
+          <div class="props-side"><dl class="props">
+            <dt>App</dt><dd>ITHub Intune Reader</dd>
+            <dt>Permissions</dt><dd><span class="chip chip-green">Devices</span> <span class="chip chip-green">Group members</span> <span class="chip chip-green">Intune devices</span></dd>
+            <dt>Token</dt><dd><span class="chip chip-green">OK</span><span class="cell-sub">Renews in 42 min</span></dd>
+            <dt>Secret</dt><dd>From <code>.env</code><span class="cell-sub">Value is never shown</span></dd>
+          </dl></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <p class="note"><b>Visible cost:</b> "Requests" is counted by ITHub's Graph client itself, so the budget is measured rather than guessed. A failed run leaves the last good snapshot in place, and every page's "as of" time tells users how old it is. After 2 consecutive failures, admins get a notification.</p>
+</section>
+
+<section class="screen" id="rec">
+  <div class="screen-label"><span class="pill">→</span><h2>Recommendation: build it in this order</h2></div>
+  <div class="rec">
+    <div class="panel"><div class="panel-body"><p class="phase">PHASE 1</p><h3>Snapshot + setup + Fleet</h3>S1, S2, A1–A4. Proves the matching on real data without changing any existing page. Includes the "Not managed" flag, because without it Fleet is noisy from day one.</div></div>
+    <div class="panel"><div class="panel-body"><p class="phase">PHASE 2</p><h3>Weave it in</h3>B1, B2. Once matching is trusted, show state where people already work. Cheap: same tables, two templates and one filter.</div></div>
+    <div class="panel"><div class="panel-body"><p class="phase">PHASE 3</p><h3>Exceptions find you</h3>C1, C2, then opt-in auto-requests. Needs a few weeks of sync history to tune thresholds.</div></div>
+  </div>
+</section>
+
+</body>
+</html>
