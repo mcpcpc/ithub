@@ -1,4 +1,5 @@
-"""Initial schema: orgs, locations, users, sessions, fields, assets, requests, events.
+"""Initial schema: orgs, locations, users, sessions, fields, assets, requests,
+events, and the Intune fleet snapshot (groups, devices, links, sync runs).
 
 Revision ID: 0001
 Revises:
@@ -116,6 +117,21 @@ def upgrade() -> None:
         sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
+        sa.Column(
+            "intune_managed", sa.Boolean(), server_default=sa.text("1"), nullable=False
+        ),
+        sa.Column(
+            "intune_exempt_reason",
+            sa.String(length=32),
+            server_default="",
+            nullable=False,
+        ),
+        sa.Column(
+            "intune_exempt_note",
+            sa.String(length=200),
+            server_default="",
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(
             ["location_id"],
             ["locations.id"],
@@ -260,9 +276,170 @@ def upgrade() -> None:
             batch_op.f("ix_request_comments_request_id"), ["request_id"], unique=False
         )
 
+    op.create_table(
+        "intune_devices",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("entra_object_id", sa.String(length=36), nullable=False),
+        sa.Column("entra_device_id", sa.String(length=36), nullable=False),
+        sa.Column("managed_device_id", sa.String(length=36), nullable=False),
+        sa.Column("display_name", sa.String(length=256), nullable=False),
+        sa.Column("serial_number", sa.String(length=128), nullable=False),
+        sa.Column("manufacturer", sa.String(length=128), nullable=False),
+        sa.Column("model", sa.String(length=128), nullable=False),
+        sa.Column("operating_system", sa.String(length=64), nullable=False),
+        sa.Column("os_version", sa.String(length=64), nullable=False),
+        sa.Column("account_enabled", sa.Boolean(), nullable=False),
+        sa.Column("is_compliant", sa.Boolean(), nullable=True),
+        sa.Column("is_managed", sa.Boolean(), nullable=True),
+        sa.Column("compliance_state", sa.String(length=32), nullable=False),
+        sa.Column("primary_user", sa.String(length=254), nullable=False),
+        sa.Column("last_signin_at", sa.DateTime(), nullable=True),
+        sa.Column("last_checkin_at", sa.DateTime(), nullable=True),
+        sa.Column("non_compliant_since", sa.DateTime(), nullable=True),
+        sa.Column("details_checked_at", sa.DateTime(), nullable=True),
+        sa.Column("first_seen_at", sa.DateTime(), nullable=False),
+        sa.Column("last_seen_at", sa.DateTime(), nullable=False),
+        sa.Column("gone_since", sa.DateTime(), nullable=True),
+        sa.Column("auto_match", sa.Boolean(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_intune_devices")),
+        sa.UniqueConstraint(
+            "entra_object_id", name=op.f("uq_intune_devices_entra_object_id")
+        ),
+    )
+    with op.batch_alter_table("intune_devices", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_intune_devices_entra_device_id"),
+            ["entra_device_id"],
+            unique=False,
+        )
+        batch_op.create_index(
+            batch_op.f("ix_intune_devices_serial_number"),
+            ["serial_number"],
+            unique=False,
+        )
+
+    op.create_table(
+        "intune_groups",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("org_id", sa.Integer(), nullable=False),
+        sa.Column("object_id", sa.String(length=36), nullable=False),
+        sa.Column("label", sa.String(length=120), nullable=False),
+        sa.Column("display_name", sa.String(length=256), nullable=False),
+        sa.Column("active", sa.Boolean(), nullable=False),
+        sa.Column("device_count", sa.Integer(), nullable=True),
+        sa.Column("last_synced_at", sa.DateTime(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["org_id"], ["orgs.id"], name=op.f("fk_intune_groups_org_id_orgs")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_intune_groups")),
+        sa.UniqueConstraint("object_id", name=op.f("uq_intune_groups_object_id")),
+    )
+    with op.batch_alter_table("intune_groups", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_intune_groups_org_id"), ["org_id"], unique=False
+        )
+
+    op.create_table(
+        "intune_device_groups",
+        sa.Column("device_id", sa.Integer(), nullable=False),
+        sa.Column("group_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["device_id"],
+            ["intune_devices.id"],
+            name=op.f("fk_intune_device_groups_device_id_intune_devices"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["group_id"],
+            ["intune_groups.id"],
+            name=op.f("fk_intune_device_groups_group_id_intune_groups"),
+        ),
+        sa.PrimaryKeyConstraint(
+            "device_id", "group_id", name=op.f("pk_intune_device_groups")
+        ),
+    )
+    with op.batch_alter_table("intune_device_groups", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_intune_device_groups_group_id"), ["group_id"], unique=False
+        )
+
+    op.create_table(
+        "intune_sync_runs",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("trigger", sa.String(length=16), nullable=False),
+        sa.Column("org_id", sa.Integer(), nullable=True),
+        sa.Column("actor_id", sa.Integer(), nullable=True),
+        sa.Column("started_at", sa.DateTime(), nullable=False),
+        sa.Column("finished_at", sa.DateTime(), nullable=True),
+        sa.Column("outcome", sa.String(length=16), nullable=False),
+        sa.Column("devices", sa.Integer(), nullable=False),
+        sa.Column("changes", sa.Integer(), nullable=False),
+        sa.Column("requests", sa.Integer(), nullable=False),
+        sa.Column("waits", sa.Integer(), nullable=False),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["actor_id"], ["users.id"], name=op.f("fk_intune_sync_runs_actor_id_users")
+        ),
+        sa.ForeignKeyConstraint(
+            ["org_id"], ["orgs.id"], name=op.f("fk_intune_sync_runs_org_id_orgs")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_intune_sync_runs")),
+    )
+    with op.batch_alter_table("intune_sync_runs", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_intune_sync_runs_started_at"), ["started_at"], unique=False
+        )
+
+    op.create_table(
+        "asset_device_links",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("asset_id", sa.Integer(), nullable=False),
+        sa.Column("device_id", sa.Integer(), nullable=False),
+        sa.Column("matched_by", sa.String(length=16), nullable=False),
+        sa.Column("linked_at", sa.DateTime(), nullable=False),
+        sa.Column("linked_by_id", sa.Integer(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["asset_id"],
+            ["assets.id"],
+            name=op.f("fk_asset_device_links_asset_id_assets"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["device_id"],
+            ["intune_devices.id"],
+            name=op.f("fk_asset_device_links_device_id_intune_devices"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["linked_by_id"],
+            ["users.id"],
+            name=op.f("fk_asset_device_links_linked_by_id_users"),
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_asset_device_links")),
+        sa.UniqueConstraint("asset_id", name=op.f("uq_asset_device_links_asset_id")),
+        sa.UniqueConstraint("device_id", name=op.f("uq_asset_device_links_device_id")),
+    )
+
 
 def downgrade() -> None:
     """Revert this revision."""
+    op.drop_table("asset_device_links")
+    with op.batch_alter_table("intune_sync_runs", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_intune_sync_runs_started_at"))
+
+    op.drop_table("intune_sync_runs")
+    with op.batch_alter_table("intune_device_groups", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_intune_device_groups_group_id"))
+
+    op.drop_table("intune_device_groups")
+    with op.batch_alter_table("intune_groups", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_intune_groups_org_id"))
+
+    op.drop_table("intune_groups")
+    with op.batch_alter_table("intune_devices", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_intune_devices_serial_number"))
+        batch_op.drop_index(batch_op.f("ix_intune_devices_entra_device_id"))
+
+    op.drop_table("intune_devices")
+
     with op.batch_alter_table("request_comments", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_request_comments_request_id"))
 

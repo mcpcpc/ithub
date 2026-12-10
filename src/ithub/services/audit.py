@@ -10,6 +10,7 @@ from ithub.db.models import (
     Asset,
     AssetRequest,
     AuditLogEntry,
+    IntuneGroup,
     Location,
     MetadataField,
     Org,
@@ -54,6 +55,7 @@ _ENTITY_LABELS = {
     "location": (Location, "name"),
     "metadata_field": (MetadataField, "label"),
     "user": (User, "username"),
+    "intune_group": (IntuneGroup, "label"),
 }
 
 

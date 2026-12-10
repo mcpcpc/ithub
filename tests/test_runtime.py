@@ -99,12 +99,60 @@ class CliTests(TempDatabaseTestCase):
         self.assertEqual(code, 1)
         self.assertIn("not found", err)
 
+    def test_intune_sync(self):
+        code, _, err = self.run_cli(["intune-sync"])
+        self.assertEqual(code, 1)
+        self.assertIn("isn't connected", err)
+
+        from tests.test_intune import FakeGraph
+
+        self.settings = Settings(
+            database_url=self.url,
+            graph_tenant_id="tenant",
+            graph_client_id="client",
+            graph_client_secret="not-a-real-secret",
+        )
+        graph = FakeGraph()
+        with mock.patch(
+            "ithub.main.default_graph_client_factory", return_value=lambda: graph
+        ):
+            code, _, err = self.run_cli(["intune-sync"])
+            self.assertEqual(code, 1)
+            self.assertIn("ithub migrate", err)
+            self.run_cli(["migrate", "--config", ALEMBIC_INI])
+            code, out, _ = self.run_cli(["intune-sync"])
+        self.assertEqual(code, 0)
+        self.assertIn("Synced 0 devices", out)
+
     def test_parser_requires_command(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             cli.build_parser().parse_args([])
 
 
 class SettingsTests(unittest.TestCase):
+    def test_graph_settings_from_the_environment(self):
+        blank = {
+            "ITHUB_GRAPH_TENANT_ID": "",
+            "ITHUB_GRAPH_CLIENT_ID": "",
+            "ITHUB_GRAPH_CLIENT_SECRET": "",
+            "ITHUB_GRAPH_SECRET_EXPIRES": "",
+        }
+        with mock.patch.dict("os.environ", blank):
+            settings = Settings()
+        self.assertIsNone(settings.graph_secret_expires)
+        self.assertFalse(settings.graph_configured)
+        filled = {
+            "ITHUB_GRAPH_TENANT_ID": "tenant",
+            "ITHUB_GRAPH_CLIENT_ID": "client",
+            "ITHUB_GRAPH_CLIENT_SECRET": "not-a-real-secret",
+            "ITHUB_GRAPH_SECRET_EXPIRES": "2027-06-30",
+        }
+        with mock.patch.dict("os.environ", filled):
+            settings = Settings()
+        self.assertTrue(settings.graph_configured)
+        self.assertEqual(settings.graph_secret_expires.isoformat(), "2027-06-30")
+        self.assertNotIn("not-a-real-secret", repr(settings))
+
     def test_secret_key_is_required_to_serve(self):
         with self.assertRaises(RuntimeError):
             Settings(secret_key=None).require_secret_key()

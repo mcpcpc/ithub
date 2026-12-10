@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Intune · {{ asset.asset_tag }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/assets">Assets</a>{{ m.icon("chevron-right", "icon icon-sm") }}<a href="/assets/{{ asset.id }}">{{ asset.asset_tag }}</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">Intune</span></nav>
+<div class="narrow">
+  <div class="page-header">
+    <div>
+      <h1>Intune management</h1>
+      <p class="lede">Should <span class="tag">{{ asset.asset_tag }}</span> be enrolled in its org's Intune groups?</p>
+    </div>
+  </div>
+  {% if errors.get("_conflict") %}
+  <div class="alert alert-warning" role="alert" tabindex="-1" data-error-summary>
+    {{ m.icon("triangle-alert") }}
+    <div>
+      <p><strong>Someone else saved this asset while you were editing.</strong></p>
+      <p>Your choice is still in the form. Save again to keep it.</p>
+    </div>
+  </div>
+  {% endif %}
+  {{ m.error_summary(errors, {"intune_exempt_reason": "Why", "intune_exempt_note": "Note"}) }}
+  <form method="post" action="/assets/{{ asset.id }}/intune" class="panel" novalidate>
+    {{ m.csrf() }}
+    <input type="hidden" name="version" value="{{ values.get('version', asset.version) }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="form-section">
+      <fieldset class="field">
+        <legend>Intune</legend>
+        <div class="radio-group">
+          <label class="check"><input type="radio" name="intune" value="expected"{% if values.get("intune") != "not_managed" %} checked{% endif %}> Expected in Intune <span class="muted">· counts toward coverage while deployed or in repair</span></label>
+          <label class="check"><input type="radio" name="intune" value="not_managed"{% if values.get("intune") == "not_managed" %} checked{% endif %}> Not managed by Intune <span class="muted">· left out of coverage and worklists</span></label>
+        </div>
+      </fieldset>
+      {{ m.select("intune_exempt_reason", "Why not managed", reasons, values, errors, blank="Pick a reason", hint="Only used when it isn't managed by Intune.") }}
+      {{ m.input("intune_exempt_note", "Note", values, errors, maxlength=200, placeholder="Lab bench controller, no user sign-in", hint="Optional. Shown on the Fleet page.") }}
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{{ next }}">Cancel</a>
+      <button type="submit" class="btn btn-primary">Save</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

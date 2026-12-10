@@ -62,6 +62,41 @@ class AssetUpdated(DomainEvent):
     entity_type: ClassVar[str] = "asset"
 
 
+@_register
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AssetDeviceLinked(DomainEvent):
+    """An asset was linked to an Intune device, by serial number or by hand."""
+
+    entity_type: ClassVar[str] = "asset"
+
+
+@_register
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class AssetDeviceUnlinked(DomainEvent):
+    """An asset's link to an Intune device was removed."""
+
+    entity_type: ClassVar[str] = "asset"
+
+
+# Intune groups ----------------------------------------------------------
+
+
+@_register
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class IntuneGroupAdded(DomainEvent):
+    """An Entra device group was mapped to an org."""
+
+    entity_type: ClassVar[str] = "intune_group"
+
+
+@_register
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class IntuneGroupUpdated(DomainEvent):
+    """An Intune group was deactivated or reactivated."""
+
+    entity_type: ClassVar[str] = "intune_group"
+
+
 # Orgs -------------------------------------------------------------------
 
 

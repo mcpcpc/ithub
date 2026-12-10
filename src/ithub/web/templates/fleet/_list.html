@@ -1,0 +1,99 @@
+{% set asset_view = view in (FleetView.NON_COMPLIANT, FleetView.STALE, FleetView.NOT_IN_INTUNE, FleetView.NOT_MANAGED) %}
+{% set noun = "asset" if asset_view else "device" %}
+{% set here = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+{% if page.items %}
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">{{ view.label }}</caption>
+    {% if view in (FleetView.NON_COMPLIANT, FleetView.STALE) %}
+    <thead>
+      <tr><th scope="col">Asset tag</th><th scope="col">Device</th><th scope="col">Health</th><th scope="col">{{ "Non-compliant since" if view == FleetView.NON_COMPLIANT else "Last sign-in" }}</th><th scope="col">Primary user</th><th scope="col">Org</th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.items %}
+      <tr class="card-grid">
+        <td class="c-lead">{{ m.asset_tag(row.asset) }}</td>
+        <td class="c-line2"><a href="/fleet/devices/{{ row.device.id }}">{{ row.device.display_name or "Unnamed device" }}</a>{% if row.asset.name %} <span class="muted">· {{ row.asset.name }}</span>{% endif %}</td>
+        <td class="c-trail">{{ m.intune_health(row.health.value) }}</td>
+        {% set when = row.device.non_compliant_since if view == FleetView.NON_COMPLIANT else row.device.last_signin_at %}
+        <td class="hide-sm-cell">{% if when %}{{ m.age(when) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="hide-sm-cell">{{ row.device.primary_user or "—" }}</td>
+        <td class="hide-sm-cell">{{ row.asset.org.name }}</td>
+        <td class="only-sm c-line3">{{ m.icon("clock", "icon icon-sm") }} {{ (view == FleetView.NON_COMPLIANT and "Since " or "Last seen ") ~ (when|since if when else "never") }}{{ " · " ~ row.device.primary_user if row.device.primary_user }} · {{ row.asset.org.name }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% elif view == FleetView.NOT_IN_INTUNE %}
+    <thead>
+      <tr><th scope="col">Asset tag</th><th scope="col">Name</th><th scope="col">Why</th><th scope="col">Status</th><th scope="col">Org</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.items %}
+      <tr class="card-grid">
+        <td class="c-lead">{{ m.asset_tag(row.asset) }}</td>
+        <td class="c-line2">{{ row.asset.name or "—" }}</td>
+        <td class="c-trail">{{ MISSING_REASONS.get(row.reason, row.reason) }}{% if row.device %}<span class="reason-sub"><a href="/fleet/devices/{{ row.device.id }}">{{ row.device.display_name or "Its device" }}</a>{% if row.groups %} · {{ row.groups|map(attribute="label")|join(", ") }}{% endif %}</span>{% endif %}</td>
+        <td class="hide-sm-cell">{{ m.asset_status(row.asset.status) }}</td>
+        <td class="hide-sm-cell">{{ row.asset.org.name }}</td>
+        <td class="c-line3 actions-cell">{% if can(P.ASSET_WRITE) %}<a href="/assets/{{ row.asset.id }}/intune?intune=not_managed&amp;next={{ here|urlencode }}">Mark not managed</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% elif view == FleetView.NOT_MANAGED %}
+    <thead>
+      <tr><th scope="col">Asset tag</th><th scope="col">Name</th><th scope="col">Why not managed</th><th scope="col">Status</th><th scope="col">Org</th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.items %}
+      <tr class="card-grid">
+        <td class="c-lead">{{ m.asset_tag(row.asset) }}</td>
+        <td class="c-line2">{{ row.asset.name or "—" }}</td>
+        <td class="c-trail"><span class="chip chip-outline">{{ exempt_reason_label(row.asset.intune_exempt_reason) }}</span>{% if row.asset.intune_exempt_note %}<span class="reason-sub">{{ row.asset.intune_exempt_note }}</span>{% endif %}</td>
+        <td class="hide-sm-cell">{{ m.asset_status(row.asset.status) }}</td>
+        <td class="hide-sm-cell">{{ row.asset.org.name }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% else %}
+    <thead>
+      <tr><th scope="col">Device</th><th scope="col">Serial</th><th scope="col">{{ "Why" if view == FleetView.MISMATCHED else "Health" }}</th>{% if view != FleetView.NOT_IN_ITHUB %}<th scope="col">Asset</th>{% endif %}<th scope="col">Groups</th><th scope="col">{{ "First seen" if view == FleetView.NOT_IN_ITHUB else "Last sign-in" }}</th></tr>
+    </thead>
+    <tbody>
+      {% for row in page.items %}
+      <tr class="card-grid">
+        <td class="c-lead"><a href="/fleet/devices/{{ row.device.id }}">{{ row.device.display_name or "Unnamed device" }}</a></td>
+        <td class="c-line2">{% if row.device.serial_number %}<span class="tag">{{ row.device.serial_number }}</span>{% else %}<span class="muted">No serial</span>{% endif %}{% if row.device.model %} <span class="muted">· {{ row.device.model }}</span>{% endif %}</td>
+        <td class="c-trail">{% if view == FleetView.MISMATCHED %}{{ MISMATCH_REASONS.get(row.reason, row.reason) }}{% else %}{{ m.intune_health(row.health.value) }}{% endif %}</td>
+        {% if view != FleetView.NOT_IN_ITHUB %}<td class="hide-sm-cell">{{ m.asset_tag(row.asset) }}{% if row.reason and view == FleetView.ALL_DEVICES %}<span class="reason-sub">{{ MISMATCH_REASONS.get(row.reason, row.reason) }}</span>{% endif %}</td>{% endif %}
+        <td class="hide-sm-cell">{{ row.groups|map(attribute="label")|join(", ") or "—" }}</td>
+        {% set when = row.device.first_seen_at if view == FleetView.NOT_IN_ITHUB else row.device.last_signin_at %}
+        <td class="hide-sm-cell">{% if when %}{{ m.age(when) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="only-sm c-line3">{{ row.groups|map(attribute="label")|join(", ") }}{% if row.asset %} · {{ row.asset.asset_tag }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
+</div>
+{{ m.pager(page, request, noun) }}
+{% else %}
+<div class="table-wrap">
+  {% if q %}
+    {{ m.empty("search", "Nothing matches", "Try a shorter search, or another org.") }}
+  {% elif view == FleetView.NON_COMPLIANT %}
+    {{ m.empty("shield", "Every matched device is compliant", "Devices failing an Intune compliance policy appear here.") }}
+  {% elif view == FleetView.STALE %}
+    {{ m.empty("clock", "Every matched device signed in recently", "Devices with no sign-in for %d days appear here." % stale_days) }}
+  {% elif view == FleetView.NOT_IN_ITHUB %}
+    {{ m.empty("laptop", "Every device has an asset", "Devices in Intune groups with no matching asset appear here.") }}
+  {% elif view == FleetView.NOT_IN_INTUNE %}
+    {{ m.empty("shield", "Every expected asset is in Intune", "Deployed and in-repair assets missing from their org's groups appear here.") }}
+  {% elif view == FleetView.MISMATCHED %}
+    {{ m.empty("link", "No mismatches", "Devices whose asset is retired, in stock, marked not managed or in another org appear here.") }}
+  {% elif view == FleetView.NOT_MANAGED %}
+    {{ m.empty("eye-off", "No assets marked not managed", "Mark engineering or offline assets as not managed so they don't count as missing from Intune.") }}
+  {% else %}
+    {{ m.empty("laptop", "No devices yet", "Devices appear here after the next sync.") }}
+  {% endif %}
+</div>
+{% endif %}

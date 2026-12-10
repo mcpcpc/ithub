@@ -1,4 +1,4 @@
-"""Command-line entry point: ``ithub migrate`` and ``ithub create-admin``."""
+"""Command-line entry point: ``ithub migrate``, ``create-admin`` and ``intune-sync``."""
 
 import argparse
 import getpass
@@ -79,6 +79,47 @@ def _create_admin(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _intune_sync(settings: Settings) -> int:
+    """Sync every active Intune group now and print what happened."""
+    from ithub.main import default_graph_client_factory
+    from ithub.services.intune import IntuneSync, SyncTrigger
+
+    factory = default_graph_client_factory(settings)
+    if factory is None:
+        print(
+            "Intune isn't connected: set ITHUB_GRAPH_TENANT_ID, "
+            "ITHUB_GRAPH_CLIENT_ID and ITHUB_GRAPH_CLIENT_SECRET.",
+            file=sys.stderr,
+        )
+        return 1
+    engine = make_engine(settings.database_url)
+    try:
+        sync = IntuneSync(
+            make_session_factory(engine),
+            factory,
+        )
+        run = sync.run(trigger=SyncTrigger.CLI)
+    except OperationalError:
+        print(
+            "The database is not set up yet. Run `ithub migrate` first.",
+            file=sys.stderr,
+        )
+        return 1
+    finally:
+        engine.dispose()
+    if run is None:
+        print("Another sync is running. Try again in a few minutes.", file=sys.stderr)
+        return 1
+    if run.error:
+        print(f"Sync failed: {run.error}", file=sys.stderr)
+        return 1
+    print(
+        f"Synced {run.devices} devices: {run.changes} changes, "
+        f"{run.requests} Graph requests."
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for the ``ithub`` command."""
     parser = argparse.ArgumentParser(
@@ -100,6 +141,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Read the password from standard input instead of prompting.",
     )
+    commands.add_parser(
+        "intune-sync", help="Read every active Intune group from Graph now."
+    )
     return parser
 
 
@@ -115,6 +159,8 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
             return 1
         print("Database is up to date.")
         return 0
+    if args.command == "intune-sync":
+        return _intune_sync(settings)
     return _create_admin(args, settings)
 
 

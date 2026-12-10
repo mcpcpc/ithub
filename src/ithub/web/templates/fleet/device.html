@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ device.display_name or "Device" }} · Fleet{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/fleet">Fleet</a>{{ m.icon("chevron-right", "icon icon-sm") }}<a href="/fleet?view=devices">All devices</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ device.display_name or "Unnamed device" }}</span></nav>
+<div class="page-header">
+  <div>
+    <div class="record-title"><h1 class="tag">{{ device.display_name or "Unnamed device" }}</h1>{% if device.gone_since %}<span class="chip">Left its groups</span>{% else %}{{ m.intune_health(health.value) }}{% endif %}</div>
+    <p class="lede">{{ [device.manufacturer, device.model, device.operating_system ~ (" " ~ device.os_version if device.os_version else "") if device.operating_system]|select|join(" · ") or "Device details arrive with the next sync." }}</p>
+  </div>
+  <div class="page-actions">
+    {% if asset %}<a class="btn" href="/requests/new?asset_id={{ asset.id }}">{{ m.icon("wrench") }}Raise a request</a>{% endif %}
+    {% if device.managed_device_id %}<a class="btn" href="https://intune.microsoft.com/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/{{ device.managed_device_id }}" target="_blank" rel="noopener noreferrer">{{ m.icon("external-link") }}Open in Intune</a>{% endif %}
+  </div>
+</div>
+
+<div class="split">
+  <div>
+    <section class="panel" aria-labelledby="asset-heading">
+      <div class="panel-head"><h2 id="asset-heading">ITHub asset</h2></div>
+      <div class="panel-body">
+        {% if asset %}
+        <dl class="props">
+          <dt>Asset</dt><dd>{{ m.asset_tag(asset) }} {{ m.asset_status(asset.status) }}{% if asset.name %}<span class="cell-sub">{{ asset.name }}</span>{% endif %}</dd>
+          <dt>Org</dt><dd>{{ asset.org.name }}</dd>
+          <dt>Owner</dt><dd>{{ asset.owner.display_name if asset.owner else "Unassigned" }}</dd>
+          <dt>Matched by</dt><dd>{{ matched_by.label }}</dd>
+        </dl>
+        {% if can(P.ASSET_WRITE) %}
+        <div class="props-action">
+          {{ m.action_form("/fleet/devices/%d/unlink" % device.id, "Unlink", confirm="Unlink this device from %s? ITHub won't link it by serial number again." % asset.asset_tag, icon_name="link") }}
+        </div>
+        {% endif %}
+        {% else %}
+        <p class="muted">No asset is linked to this device{% if device.serial_number %}: no asset has the tag <span class="tag">{{ device.serial_number }}</span>{% endif %}.</p>
+        {% if can(P.ASSET_WRITE) %}
+        {{ m.error_summary(errors, {"asset_tag": "Asset tag"}) }}
+        <form method="post" action="/fleet/devices/{{ device.id }}/link" class="link-form" novalidate>
+          {{ m.csrf() }}
+          {{ m.input("asset_tag", "Link to an existing asset", values, errors, maxlength=64, placeholder="IT-00123", hint="The asset's tag. The link stays even if serial numbers differ.") }}
+          <div class="link-form-actions">
+            <button type="submit" class="btn">{{ m.icon("link") }}Link</button>
+            <a class="btn btn-primary" href="/assets/new?from_device={{ device.id }}">{{ m.icon("plus") }}Create asset</a>
+          </div>
+        </form>
+        {% endif %}
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="groups-heading">
+      <div class="section-head"><h2 id="groups-heading">Intune groups<span class="count">{{ groups|length }}</span></h2></div>
+      {% if groups %}
+      <div class="table-wrap">
+        <table class="table">
+          <caption class="visually-hidden">Intune groups this device is in</caption>
+          <thead><tr><th scope="col">Group</th><th scope="col">Org</th><th scope="col">Entra name</th></tr></thead>
+          <tbody>
+            {% for g in groups %}
+            <tr class="card-grid">
+              <td class="c-lead">{{ g.label }}</td>
+              <td class="c-trail">{{ g.org.name }}</td>
+              <td class="c-line2">{{ g.display_name }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="table-wrap">{{ m.empty("shield", "Not in any active group", "It left every group ITHub syncs" ~ (" " ~ (device.gone_since|since) if device.gone_since else "") ~ ".") }}</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="panel" aria-label="Device properties">
+    <div class="props-side">
+      <dl class="props">
+        <dt>Serial</dt><dd>{% if device.serial_number %}<span class="tag">{{ device.serial_number }}</span>{% else %}<span class="muted">Not reported</span>{% endif %}</dd>
+        <dt>Primary user</dt><dd>{{ device.primary_user or "—" }}</dd>
+        {% set states = {"compliant": "Compliant", "noncompliant": "Not compliant", "ingraceperiod": "In grace period", "conflict": "Conflicting policies", "error": "Error", "configmanager": "Managed by Configuration Manager"} %}
+        <dt>Compliance</dt><dd>{{ states.get((device.compliance_state or "")|lower) or ("Compliant" if device.is_compliant else "Not compliant" if device.is_compliant is sameas false else "Unknown") }}{% if device.non_compliant_since %}<span class="cell-sub">Since {{ device.non_compliant_since|date }}</span>{% endif %}</dd>
+        <dt>Enabled</dt><dd>{{ "Yes" if device.account_enabled else "No" if device.account_enabled is sameas false else "—" }}</dd>
+      </dl>
+    </div>
+    <div class="props-side">
+      <dl class="props">
+        <dt>Last sign-in</dt><dd>{% if device.last_signin_at %}{{ m.age(device.last_signin_at) }}{% else %}<span class="muted">Never</span>{% endif %}</dd>
+        <dt>Last check-in</dt><dd>{% if device.last_checkin_at %}{{ m.age(device.last_checkin_at) }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+        <dt>First seen</dt><dd>{{ m.when(device.first_seen_at) }}</dd>
+        <dt>Synced</dt><dd>{{ m.age(device.last_seen_at) }}</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}

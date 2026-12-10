@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 from ithub import __version__
 from ithub.auth.csrf import CSRF_FORM_FIELD, csrf_token
 from ithub.domain.assets import AssetStatus
+from ithub.domain.intune import ExemptReason
 from ithub.domain.metadata import FieldType
 from ithub.domain.policies import can_view_asset
 from ithub.domain.requests import RequestStatus, RequestType
@@ -61,7 +62,9 @@ def _base_context(request: Request) -> dict[str, Any]:
             for prefix in prefixes
         )
 
+    settings = getattr(request.app.state, "settings", None)
     return {
+        "intune_enabled": bool(settings is not None and settings.graph_configured),
         "current_user": user,
         "can": can,
         "asset_visible": asset_visible,
@@ -159,6 +162,7 @@ templates.env.globals.update(
     Role=Role,
     REQUEST_TYPE_ICONS=REQUEST_TYPE_ICONS,
     asset_status_label=lambda v: _label(AssetStatus, v),
+    exempt_reason_label=lambda v: _label(ExemptReason, v),
     request_status_label=lambda v: _label(RequestStatus, v),
     request_type_label=lambda v: _label(RequestType, v),
     field_type_label=lambda v: _label(FieldType, v),
@@ -173,6 +177,8 @@ templates.env.filters["groupby_day"] = groupby_day
 templates.env.filters["since"] = lambda v: (
     "just now" if relative_age(v) == "now" else f"{relative_age(v)} ago"
 )
+templates.env.filters["num"] = lambda v: f"{v:,}" if v is not None else "—"
+templates.env.filters["pct"] = lambda v: f"{v * 100:.1f}%" if v is not None else "—"
 templates.env.filters["iso"] = lambda v: (
     v.isoformat(timespec="seconds") + "Z" if v else ""
 )

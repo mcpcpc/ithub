@@ -10,6 +10,11 @@ services:
       ITHUB_SECRET_KEY: ${ITHUB_SECRET_KEY:?Set ITHUB_SECRET_KEY in .env or the environment}
       # Set to true when serving over HTTPS (behind a TLS-terminating proxy).
       ITHUB_COOKIE_SECURE: ${ITHUB_COOKIE_SECURE:-false}
+      # Optional: connect Fleet health to Intune (see README → Fleet health).
+      ITHUB_GRAPH_TENANT_ID: ${ITHUB_GRAPH_TENANT_ID:-}
+      ITHUB_GRAPH_CLIENT_ID: ${ITHUB_GRAPH_CLIENT_ID:-}
+      ITHUB_GRAPH_CLIENT_SECRET: ${ITHUB_GRAPH_CLIENT_SECRET:-}
+      ITHUB_GRAPH_SECRET_EXPIRES: ${ITHUB_GRAPH_SECRET_EXPIRES:-}
     volumes:
       - ithub-data:/data
 

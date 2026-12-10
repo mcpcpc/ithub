@@ -15,10 +15,12 @@
   <a class="skip-link" href="#main">Skip to content</a>
   {% if current_user %}
   {% set is_staff = can(P.REQUEST_MANAGE) %}
+  {% set show_fleet = intune_enabled and can(P.ASSET_VIEW_ALL) %}
   {% set admin_links = [] %}
   {% if can(P.ORG_MANAGE) %}{% set _ = admin_links.append(("/admin/orgs", "Orgs", "building-2")) %}{% endif %}
   {% if can(P.FIELD_MANAGE) %}{% set _ = admin_links.append(("/admin/fields", "Metadata fields", "sliders-horizontal")) %}{% endif %}
   {% if can(P.USER_MANAGE) %}{% set _ = admin_links.append(("/admin/users", "Users", "users")) %}{% endif %}
+  {% if can(P.ORG_MANAGE) %}{% set _ = admin_links.append(("/admin/intune", "Intune", "shield")) %}{% endif %}
   {% if can(P.AUDIT_VIEW) %}{% set _ = admin_links.append(("/admin/audit", "Audit log", "history")) %}{% endif %}
   <header class="topbar">
     <div class="topbar-inner">
@@ -26,6 +28,7 @@
       <nav class="nav" aria-label="Main">
         <a href="/"{% if nav_current("/") %} aria-current="page"{% endif %}>{{ "Queue" if is_staff else "Home" }}</a>
         <a href="/assets"{% if nav_current("/assets") %} aria-current="page"{% endif %}>Assets</a>
+        {% if show_fleet %}<a href="/fleet"{% if nav_current("/fleet") %} aria-current="page"{% endif %}>Fleet</a>{% endif %}
         <a href="/requests"{% if nav_current("/requests") %} aria-current="page"{% endif %}>Requests</a>
         {% if can(P.LOCATION_MANAGE) %}<a href="/locations"{% if nav_current("/locations") %} aria-current="page"{% endif %}>Locations</a>{% endif %}
         {% if admin_links %}
@@ -42,6 +45,7 @@
         <div class="menu-panel">
           <a href="/">{{ m.icon("inbox") }}{{ "Queue" if is_staff else "Home" }}</a>
           <a href="/assets">{{ m.icon("laptop") }}Assets</a>
+          {% if show_fleet %}<a href="/fleet">{{ m.icon("shield") }}Fleet</a>{% endif %}
           <a href="/requests">{{ m.icon("clipboard-list") }}Requests</a>
           {% if can(P.LOCATION_MANAGE) %}<a href="/locations">{{ m.icon("map-pin") }}Locations</a>{% endif %}
           {% for href, text, icon_name in admin_links %}<a href="{{ href }}">{{ m.icon(icon_name) }}{{ text }}</a>{% endfor %}

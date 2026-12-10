@@ -8,6 +8,7 @@ from typing import Any
 
 from ithub.db.models import AuditLogEntry
 from ithub.domain.assets import AssetStatus
+from ithub.domain.intune import ExemptReason
 from ithub.domain.metadata import FieldType
 from ithub.domain.requests import RequestStatus, RequestType
 from ithub.domain.roles import Role
@@ -40,6 +41,12 @@ _KEY_LABELS = {
     "role": "Role",
     "display_name": "Display name",
     "email": "Email",
+    "intune_managed": "Managed by Intune",
+    "intune_exempt_reason": "Why not managed",
+    "intune_exempt_note": "Note",
+    "intune_device": "Intune device",
+    "matched_by": "Matched by",
+    "object_id": "Group object ID",
 }
 _HIDDEN_KEYS = frozenset({"comment_id"})
 
@@ -59,6 +66,10 @@ _SUMMARIES = {
     "RequestAssigned": "changed the assignee",
     "RequestStatusChanged": "changed the status",
     "RequestCommented": "added a comment",
+    "AssetDeviceLinked": "linked an Intune device",
+    "AssetDeviceUnlinked": "unlinked the Intune device",
+    "IntuneGroupAdded": "added the Intune group",
+    "IntuneGroupUpdated": "updated the Intune group",
 }
 
 _ENTITY_NOUNS = {
@@ -68,6 +79,7 @@ _ENTITY_NOUNS = {
     "location": "Location",
     "metadata_field": "Field",
     "user": "User",
+    "intune_group": "Intune group",
 }
 
 _ENTITY_URLS = {"asset": "/assets/{id}", "request": "/requests/{id}"}
@@ -114,6 +126,7 @@ def format_value(
         enum_class = RequestStatus if entity_type == "request" else AssetStatus
         return _enum_label(enum_class, value) or str(value)
     enum_for_key = {
+        "intune_exempt_reason": ExemptReason,
         "request_type": RequestType,
         "field_type": FieldType,
         "role": Role,
@@ -149,7 +162,24 @@ def _summary(entry: AuditLogEntry) -> str:
                 if change.get("to")
                 else "deactivated the account"
             )
-    if entry.event_type in {"OrgUpdated", "LocationUpdated", "MetadataFieldUpdated"}:
+    if entry.event_type == "AssetUpdated" and set(entry.changes or {}) <= {
+        "intune_managed",
+        "intune_exempt_reason",
+        "intune_exempt_note",
+    }:
+        change = (entry.changes or {}).get("intune_managed")
+        if isinstance(change, dict):
+            return (
+                "expects it in Intune again"
+                if change.get("to")
+                else "marked it not managed by Intune"
+            )
+    if entry.event_type in {
+        "OrgUpdated",
+        "LocationUpdated",
+        "MetadataFieldUpdated",
+        "IntuneGroupUpdated",
+    }:
         change = (entry.changes or {}).get("active")
         if isinstance(change, dict) and len(entry.changes) == 1:
             noun = _ENTITY_NOUNS.get(entry.entity_type, "record").lower()
@@ -178,6 +208,7 @@ def present_history(
             "MetadataFieldDefined",
             "UserCreated",
             "RequestSubmitted",
+            "IntuneGroupAdded",
         }
         for key, value in sorted((entry.changes or {}).items()):
             if key in _HIDDEN_KEYS:

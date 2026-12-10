@@ -63,6 +63,27 @@
         <dt>Owner</dt><dd>{% if asset.owner %}{{ asset.owner.display_name }}<span class="cell-sub">{{ asset.owner.username }}</span>{% else %}<span class="muted">Unassigned</span>{% endif %}</dd>
       </dl>
     </div>
+    {% if intune %}
+    <div class="props-side">
+      <dl class="props">
+        <dt>Intune</dt>
+        <dd>
+          {%- if not asset.intune_managed %}<span class="chip chip-outline">Not managed</span>{% if intune.reason_label %}<span class="cell-sub">{{ intune.reason_label }}{{ " · " ~ asset.intune_exempt_note if asset.intune_exempt_note }}</span>{% endif %}
+          {%- elif intune.health %}{{ m.intune_health(intune.health.value) }}{% if asset.status in ("in_stock", "retired") %}<span class="cell-sub">Still enrolled, though it's {{ asset_status_label(asset.status)|lower }} here</span>{% endif %}
+          {%- elif intune.device %}<span class="chip">Left its groups</span>
+          {%- elif intune.org_has_groups %}<span class="chip">Not in Intune</span>
+          {%- else %}<span class="muted">Org has no Intune groups</span>{% endif -%}
+        </dd>
+        {% if intune.device %}
+        <dt>Device</dt>
+        <dd><a href="/fleet/devices/{{ intune.device.id }}">{{ intune.device.display_name or "Unnamed device" }}</a><span class="cell-sub">{{ "Matched by serial number" if intune.matched_by.value == "serial" else intune.matched_by.label }}{% if intune.device.last_signin_at %} · signed in {{ intune.device.last_signin_at|since }}{% endif %}</span></dd>
+        {% endif %}
+      </dl>
+      {% if can(P.ASSET_WRITE) %}
+      <p class="props-action"><a href="/assets/{{ asset.id }}/intune">{{ "Expect it in Intune" if not asset.intune_managed else "Mark not managed" }}</a></p>
+      {% endif %}
+    </div>
+    {% endif %}
     <div class="props-side">
       <dl class="props">
         <dt>Created</dt><dd>{{ m.when(asset.created_at) }}</dd>

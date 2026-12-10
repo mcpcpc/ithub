@@ -7,6 +7,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -25,15 +26,23 @@ from ithub.events.handlers import (
     Notifier,
 )
 from ithub.events.outbox import OutboxDispatcher
+from ithub.integrations.graph import HttpGraphClient
+from ithub.services.intune import (
+    GraphClientFactory,
+    IntuneSync,
+    scheduled_sync_if_due,
+)
 from ithub.web.errors import install_error_handlers
 from ithub.web.routes import (
     admin_audit,
     admin_fields,
+    admin_intune,
     admin_orgs,
     admin_users,
     assets,
     auth,
     dashboard,
+    fleet,
     health,
     locations,
     requests,
@@ -74,11 +83,50 @@ async def run_dispatcher(
             await asyncio.wait_for(stop.wait(), timeout=interval)
 
 
+INTUNE_SCHEDULER_POLL = 60.0
+
+
+async def run_intune_scheduler(
+    sync: IntuneSync,
+    session_factory,
+    interval: timedelta,
+    stop: asyncio.Event,
+    poll: float = INTUNE_SCHEDULER_POLL,
+) -> None:
+    """Start a scheduled Intune sync whenever one is due, until ``stop`` is set."""
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(
+                scheduled_sync_if_due, sync, session_factory, interval=interval
+            )
+        except Exception:
+            logger.exception("Scheduled Intune sync failed")
+        with suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=poll)
+
+
+def default_graph_client_factory(settings: Settings) -> GraphClientFactory | None:
+    """Return a factory for the real Graph client, or None when not configured."""
+    if not settings.graph_configured:
+        return None
+    secret = settings.graph_client_secret
+
+    def factory() -> HttpGraphClient:
+        return HttpGraphClient(
+            settings.graph_tenant_id,
+            settings.graph_client_id,
+            secret.get_secret_value() if secret is not None else "",
+        )
+
+    return factory
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     notifier: Notifier | None = None,
     hasher: PasswordHasher | None = None,
+    graph_client_factory: GraphClientFactory | None = None,
 ) -> FastAPI:
     """Build the FastAPI application; dependencies can be injected for tests."""
     settings = settings or Settings()
@@ -90,21 +138,36 @@ def create_app(
     bus.subscribe(DomainEvent, AuditLogHandler(session_factory))
     bus.subscribe(DomainEvent, NotificationHandler(notifier or LogNotifier()))
     dispatcher = OutboxDispatcher(session_factory, bus)
+    client_factory = graph_client_factory or default_graph_client_factory(settings)
+    intune_sync = (
+        IntuneSync(session_factory, client_factory)
+        if client_factory is not None
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         configure_app_logging()
         stop = asyncio.Event()
-        task = None
+        tasks = []
         if settings.dispatcher_enabled:
-            task = asyncio.create_task(
-                run_dispatcher(dispatcher, settings.dispatch_interval, stop)
+            tasks.append(
+                asyncio.create_task(
+                    run_dispatcher(dispatcher, settings.dispatch_interval, stop)
+                )
+            )
+        if intune_sync is not None and settings.intune_sync_enabled:
+            interval = timedelta(hours=settings.intune_sync_interval_hours)
+            tasks.append(
+                asyncio.create_task(
+                    run_intune_scheduler(intune_sync, session_factory, interval, stop)
+                )
             )
         try:
             yield
         finally:
             stop.set()
-            if task is not None:
+            for task in tasks:
                 await task
             engine.dispose()
 
@@ -121,6 +184,8 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.bus = bus
     app.state.dispatcher = dispatcher
+    app.state.graph_client_factory = client_factory
+    app.state.intune_sync = intune_sync
     app.state.hasher = hasher or Argon2Hasher()
 
     # Added last = outermost: the size limit runs first, headers wrap everything.
@@ -140,6 +205,7 @@ def create_app(
         auth,
         search,
         dashboard,
+        fleet,
         assets,
         requests,
         locations,
@@ -147,6 +213,7 @@ def create_app(
         admin_fields,
         admin_users,
         admin_audit,
+        admin_intune,
     ):
         app.include_router(module.router)
     install_error_handlers(app)
