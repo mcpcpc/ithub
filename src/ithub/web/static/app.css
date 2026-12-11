@@ -461,6 +461,7 @@ a.tile:hover { text-decoration: none; border-color: var(--line-strong); backgrou
 .as-of { font-size: 12.5px; color: var(--ink-3); }
 .as-of .icon { color: var(--ink-3); margin-right: 2px; }
 .reason-sub { display: block; color: var(--ink-3); font-size: 12px; margin-top: 1px; }
+.reason-line { max-width: min(44ch, 55vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .radio-group { display: grid; gap: 8px; }
 .radio-group .check { align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
 .props-action { margin: 12px 0 0; font-size: 13px; }
