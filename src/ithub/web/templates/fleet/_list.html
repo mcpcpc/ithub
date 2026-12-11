@@ -48,7 +48,8 @@
       <tr class="card-grid">
         <td class="c-lead">{{ m.asset_tag(row.asset) }}</td>
         <td class="c-line2">{{ row.asset.name or "—" }}</td>
-        <td class="c-trail"><span class="chip chip-outline">{{ exempt_reason_label(row.asset.intune_exempt_reason) }}</span>{% if row.asset.intune_exempt_note %}<span class="reason-sub">{{ row.asset.intune_exempt_note }}</span>{% endif %}</td>
+        {% set reason = exempt_reason_label(row.asset.intune_exempt_reason) %}
+        <td class="c-trail reason-line"{% if row.asset.intune_exempt_note %} title="{{ reason }} · {{ row.asset.intune_exempt_note }}"{% endif %}>{{ reason }}{% if row.asset.intune_exempt_note %} <span class="muted">· {{ row.asset.intune_exempt_note }}</span>{% endif %}</td>
         <td class="hide-sm-cell">{{ m.asset_status(row.asset.status) }}</td>
         <td class="hide-sm-cell">{{ row.asset.org.name }}</td>
       </tr>
