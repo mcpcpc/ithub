@@ -1,0 +1,24 @@
+{# The Intune groups a device is in now. Needs `device` and `groups`. #}
+{% import "_macros.html" as m with context %}
+<section class="section" aria-labelledby="groups-heading">
+  <div class="section-head"><h2 id="groups-heading">Intune groups<span class="count">{{ groups|length }}</span></h2></div>
+  {% if groups %}
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Intune groups this device is in</caption>
+      <thead><tr><th scope="col">Group</th><th scope="col">Org</th><th scope="col">Entra name</th></tr></thead>
+      <tbody>
+        {% for g in groups %}
+        <tr class="card-grid">
+          <td class="c-lead">{{ g.label }}</td>
+          <td class="c-trail">{{ g.org.name }}</td>
+          <td class="c-line2">{{ g.display_name }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="table-wrap">{{ m.empty("shield", "Not in any active group", "It left every group ITHub syncs" ~ (" " ~ (device.gone_since|since) if device.gone_since else "") ~ ".") }}</div>
+  {% endif %}
+</section>

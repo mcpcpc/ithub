@@ -959,12 +959,20 @@ class DevicePageTests(IntuneAppTestCase):
         self.assertEqual(
             browser.post(url + "/link", {"asset_tag": "nope"}).status_code, 422
         )
+        response = browser.post(url + "/link", {"asset_tag": "it-77"})
+        self.assertEqual(response.status_code, 303)
+        asset_page = f"/assets/{self.asset.id}"
+        self.assertEqual(response.headers["location"], asset_page + "?tab=intune")
         self.assertEqual(
-            browser.post(url + "/link", {"asset_tag": "it-77"}).status_code, 303
+            browser.get(url).headers["location"], asset_page + "?tab=intune"
         )
-        self.assertIn("Linked by hand", browser.get(url).text)
-        self.assertIn("PC-001", browser.get(f"/assets/{self.asset.id}").text)
-        self.assertEqual(browser.post(url + "/unlink").status_code, 303)
+        page = browser.get(asset_page).text
+        self.assertIn("Linked by hand", page)
+        self.assertIn("PC-001", page)
+        response = browser.post(url + "/unlink")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], asset_page)
+        self.assertEqual(browser.get(url).status_code, 200)  # its own page again
         self.session.expire_all()
         self.assertIsNone(self.device(1).link)
         self.assertFalse(self.device(1).auto_match)

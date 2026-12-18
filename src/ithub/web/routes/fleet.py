@@ -12,7 +12,7 @@ from ithub.auth.csrf import csrf_protect
 from ithub.auth.dependencies import AppSettings, CurrentPrincipal, DbSession
 from ithub.config import Settings
 from ithub.db.models import Asset, IntuneDevice, IntuneGroup, MetadataField, Org, User
-from ithub.domain.intune import DeviceHealth, MatchMethod
+from ithub.domain.intune import DeviceHealth
 from ithub.domain.metadata import FieldType
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import ValidationError, require
@@ -222,7 +222,7 @@ def hardware_service(
     )
 
 
-def _details(
+def device_details_for(
     db: Session,
     device: IntuneDevice,
     asset: Asset | None,
@@ -264,6 +264,13 @@ def _details(
     )
 
 
+def device_groups(device: IntuneDevice) -> list[IntuneGroup]:
+    """The groups the device is in now, by label."""
+    return sorted(
+        (m.group for m in device.memberships), key=lambda g: g.label.casefold()
+    )
+
+
 def _device_context(
     request: Request,
     db: Session,
@@ -280,14 +287,9 @@ def _device_context(
     hardware = hardware_service(db, principal, settings, request).status(device)
     return {
         "device": device,
-        "details": _details(db, device, asset, hardware),
-        "groups": sorted(
-            (m.group for m in device.memberships), key=lambda g: g.label.casefold()
-        ),
+        "details": device_details_for(db, device, asset, hardware),
+        "groups": device_groups(device),
         "health": fleet_service(db, principal, settings).health(device),
-        "asset": asset,
-        "matched_by": MatchMethod(link.matched_by) if link else None,
-        "stale_days": settings.intune_stale_days,
         "values": values or {},
         "errors": errors or {},
     }
@@ -301,7 +303,16 @@ def device_page(
     principal: CurrentPrincipal,
     settings: AppSettings,
 ) -> Response:
-    """One device as Intune reports it, and the asset it's linked to."""
+    """One device as Intune reports it, when no asset is linked to it.
+
+    A linked device has one page, its asset's, so this sends it there (to the
+    Intune tab) rather than showing a second, thinner view of the same thing.
+    """
+    device = IntuneLinkService(db, principal).device(device_id)
+    if device.link is not None:
+        return RedirectResponse(
+            f"/assets/{device.link.asset_id}?tab=intune", status_code=303
+        )
     context = _device_context(request, db, principal, settings, device_id)
     return render(request, "fleet/device.html", context)
 
@@ -324,7 +335,7 @@ def device_details(
     asset = device.link.asset if device.link else None
     context = {
         "device": device,
-        "details": _details(db, device, asset, hardware),
+        "details": device_details_for(db, device, asset, hardware),
     }
     return render(request, "fleet/_device_details.html", context)
 
@@ -350,14 +361,22 @@ def link_device(
         )
         return render(request, "fleet/device.html", context, status_code=422)
     flash(request, f"Linked to {link.asset.asset_tag}.")
-    return RedirectResponse(f"/fleet/devices/{device_id}", status_code=303)
+    return RedirectResponse(f"/assets/{link.asset_id}?tab=intune", status_code=303)
 
 
 @router.post("/devices/{device_id}/unlink")
 def unlink_device(
     request: Request, device_id: RecordId, db: DbSession, principal: CurrentPrincipal
 ) -> Response:
-    """Remove the device's link; serial matching won't re-create it."""
-    IntuneLinkService(db, principal).unlink(device_id)
+    """Remove the device's link; serial matching won't re-create it.
+
+    Unlinking from the asset's page goes back there; the device page would
+    otherwise be where the user ends up, which isn't where they were.
+    """
+    service = IntuneLinkService(db, principal)
+    link = service.device(device_id).link
+    asset_id = link.asset_id if link else None
+    service.unlink(device_id)
     flash(request, "Unlinked. ITHub won't link this device by serial number again.")
-    return RedirectResponse(f"/fleet/devices/{device_id}", status_code=303)
+    target = f"/assets/{asset_id}" if asset_id else f"/fleet/devices/{device_id}"
+    return RedirectResponse(target, status_code=303)

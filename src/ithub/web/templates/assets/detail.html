@@ -1,21 +1,96 @@
 {% extends "base.html" %}
 {% from "requests/_table.html" import request_table with context %}
 {% block title %}{{ asset.asset_tag }}{% endblock %}
+
+{#- One page for an asset and the Intune device linked to it: the asset is the
+    record, Intune is a tab. /fleet/devices/{id} sends linked devices here. -#}
+{% set device = intune.device if intune else none %}
+{% set details = intune.details if intune else none %}
+
+{% macro intune_chip() -%}
+{%- if not asset.intune_managed %}<span class="chip chip-outline">Not managed</span>
+{%- elif intune.health %}{{ m.intune_health(intune.health.value) }}
+{%- elif intune.device %}<span class="chip">Left its groups</span>
+{%- elif intune.org_has_groups %}<span class="chip chip-amber">Not in Intune</span>
+{%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/assets">Assets</a>{{ m.icon("chevron-right", "icon icon-sm") }}<span aria-current="page">{{ asset.asset_tag }}</span></nav>
 <div class="page-header">
   <div>
-    <div class="record-title"><h1 class="tag">{{ asset.asset_tag }}</h1>{{ m.asset_status(asset.status) }}</div>
+    <div class="record-title"><h1 class="tag">{{ asset.asset_tag }}</h1>{{ m.asset_status(asset.status) }}{% if intune %}{{ intune_chip() }}{% endif %}</div>
     {% if asset.name %}<p class="lede">{{ asset.name }}</p>{% endif %}
   </div>
   <div class="page-actions">
     <a class="btn" href="/requests/new?asset_id={{ asset.id }}">{{ m.icon("wrench") }}Raise a request</a>
+    {% if device and device.managed_device_id %}<a class="btn" href="https://intune.microsoft.com/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/{{ device.managed_device_id }}" target="_blank" rel="noopener noreferrer">{{ m.icon("external-link") }}Open in Intune</a>{% endif %}
     {% if can(P.ASSET_WRITE) %}<a class="btn btn-primary" href="/assets/{{ asset.id }}/edit">{{ m.icon("pencil") }}Edit</a>{% endif %}
   </div>
 </div>
 
+{% set tabs = [("overview", "Overview", "list-checks", none)] %}
+{% if device %}{% set tabs = tabs + [("intune", "Intune", "shield", none)] %}{% endif %}
+{% set tabs = tabs + [("requests", "Requests", "clipboard-list", requests|length), ("history", "History", "history", none)] %}
+<nav class="tabs" aria-label="Asset sections">
+  {% for key, label, icon_name, badge in tabs %}
+  <a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ m.icon(icon_name, "icon icon-sm") }}{{ label }}{% if badge is not none %} <span class="badge">{{ badge }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+
+{% if tab == "intune" %}
 <div class="split">
   <div>
+    {% include "fleet/_device_details.html" %}
+    {% set groups = intune.groups %}
+    {% include "fleet/_device_groups.html" %}
+  </div>
+  {% include "fleet/_device_props.html" %}
+</div>
+
+{% elif tab == "requests" %}
+{% if requests %}
+  {{ request_table(requests, ["requester", "status", "updated"], caption="Requests for this asset") }}
+{% else %}
+  <div class="table-wrap">{{ m.empty("clipboard-list", "No requests for this asset", "", "/requests/new?asset_id=%d" % asset.id, "Raise a request") }}</div>
+{% endif %}
+
+{% elif tab == "history" %}
+{{ m.history(history) }}
+
+{% else %}
+<div class="split">
+  <div>
+    {% if device %}
+    {% set encryption = details.panels.security.rows|selectattr("label", "equalto", "Encryption")|first %}
+    {% set os = (device.operating_system ~ (" " ~ device.os_version if device.os_version else "")) if device.operating_system else "" %}
+    <section class="panel" aria-labelledby="intune-heading">
+      <div class="panel-head">
+        <h2 id="intune-heading">Intune</h2>
+        <span class="as-of">Synced {{ device.last_seen_at|since }} · <a href="?tab=intune">All details</a></span>
+      </div>
+      <div class="panel-body">
+        <dl class="meta-list">
+          <div><dt>Device</dt><dd>{{ device.display_name or "Unnamed device" }}<span class="cell-sub">{{ "Matched by serial number" if intune.matched_by.value == "serial" else intune.matched_by.label }}</span></dd></div>
+          <div><dt>Model</dt><dd>{{ [device.manufacturer, device.model]|select|join(" ") or "—" }}</dd></div>
+          <div><dt>Operating system</dt><dd>{{ os or "—" }}</dd></div>
+          <div><dt>Primary user</dt><dd>{{ device.primary_user_name or device.primary_user or "None" }}
+            {%- if details.primary_is_owner %}<span class="match-note match-ok">{{ m.icon("circle-check", "icon icon-sm") }}The asset's owner</span>
+            {%- elif details.primary_is_owner is sameas false %}<span class="match-note match-warn">{{ m.icon("triangle-alert", "icon icon-sm") }}Not the asset's owner</span>{% endif %}</dd></div>
+          {% if encryption and encryption.value %}<div><dt>Encryption</dt><dd><span class="chip chip-{{ encryption.tone }}">{{ encryption.value }}</span></dd></div>{% endif %}
+          <div><dt>Last check-in</dt><dd>{% if device.last_checkin_at %}{{ m.age(device.last_checkin_at) }}{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+          <div><dt>Last sign-in</dt><dd>{% if device.last_signin_at %}{{ m.age(device.last_signin_at) }}{% else %}<span class="muted">Never</span>{% endif %}</dd></div>
+        </dl>
+      </div>
+      {% if can(P.ASSET_WRITE) %}
+      <div class="panel-foot panel-actions">
+        <a href="/assets/{{ asset.id }}/intune">{{ "Expect it in Intune" if not asset.intune_managed else "Mark not managed" }}</a>
+        {{ m.action_form("/fleet/devices/%d/unlink" % device.id, "Unlink device", cls="link-btn", confirm="Unlink %s from this asset? ITHub won't link it by serial number again." % (device.display_name or "this device")) }}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
     <section class="panel" aria-labelledby="meta-heading">
       <div class="panel-head"><h2 id="meta-heading">Metadata</h2></div>
       <div class="panel-body">
@@ -37,18 +112,10 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="requests-heading">
-      <div class="section-head"><h2 id="requests-heading">Requests<span class="count">{{ requests|length }}</span></h2></div>
-      {% if requests %}
-        {{ request_table(requests, ["requester", "status", "updated"], caption="Requests for this asset") }}
-      {% else %}
-        <div class="table-wrap">{{ m.empty("clipboard-list", "No requests for this asset", "", "/requests/new?asset_id=%d" % asset.id, "Raise a request") }}</div>
-      {% endif %}
-    </section>
-
     <section class="section" aria-labelledby="history-heading">
-      <div class="section-head"><h2 id="history-heading">History</h2></div>
-      {{ m.history(history) }}
+      <div class="section-head"><h2 id="history-heading">Recent activity</h2></div>
+      {{ m.history(recent_history) }}
+      {% if history|length > recent_history|length %}<p class="see-all"><a href="?tab=history">See all {{ history|length }} changes</a></p>{% endif %}
     </section>
   </div>
 
@@ -60,28 +127,30 @@
           {% set where = [asset.location.site, asset.location.building, asset.location.room]|select|join(" · ") %}
           {% if where %}<span class="cell-sub">{{ where }}</span>{% endif %}</dd>
         <dt>Org</dt><dd>{{ asset.org.name }} <span class="muted">{{ asset.org.code }}</span></dd>
-        <dt>Owner</dt><dd>{% if asset.owner %}{{ asset.owner.display_name }}<span class="cell-sub">{{ asset.owner.username }}</span>{% else %}<span class="muted">Unassigned</span>{% endif %}</dd>
+        <dt>Owner</dt><dd>{% if asset.owner %}{{ asset.owner.display_name }}{% if asset.owner.username != asset.owner.display_name %}<span class="cell-sub">{{ asset.owner.username }}</span>{% endif %}{% else %}<span class="muted">Unassigned</span>{% endif %}</dd>
       </dl>
     </div>
-    {% if intune %}
+    {% if intune and not device %}
+    {#- A linked device's facts and actions live in the Intune panel; this
+        explains why there isn't one. -#}
     <div class="props-side">
       <dl class="props">
         <dt>Intune</dt>
         <dd>
-          {%- if not asset.intune_managed %}<span class="chip chip-outline">Not managed</span>{% if intune.reason_label %}<span class="cell-sub">{{ intune.reason_label }}{{ " · " ~ asset.intune_exempt_note if asset.intune_exempt_note }}</span>{% endif %}
-          {%- elif intune.health %}{{ m.intune_health(intune.health.value) }}{% if asset.status in ("in_stock", "retired") %}<span class="cell-sub">Still enrolled, though it's {{ asset_status_label(asset.status)|lower }} here</span>{% endif %}
-          {%- elif intune.device %}<span class="chip">Left its groups</span>
-          {%- elif intune.org_has_groups %}<span class="chip">Not in Intune</span>
-          {%- else %}<span class="muted">Org has no Intune groups</span>{% endif -%}
+          {%- if not asset.intune_managed %}Not managed{% if intune.reason_label %}<span class="cell-sub">{{ intune.reason_label }}{{ " · " ~ asset.intune_exempt_note if asset.intune_exempt_note }}</span>{% endif %}
+          {%- elif intune.org_has_groups %}Not found<span class="cell-sub">No device in {{ asset.org.name }}'s groups has this serial</span>
+          {%- else %}<span class="muted">{{ asset.org.name }} has no Intune groups</span>{% endif -%}
         </dd>
-        {% if intune.device %}
-        <dt>Device</dt>
-        <dd><a href="/fleet/devices/{{ intune.device.id }}">{{ intune.device.display_name or "Unnamed device" }}</a><span class="cell-sub">{{ "Matched by serial number" if intune.matched_by.value == "serial" else intune.matched_by.label }}{% if intune.device.last_signin_at %} · signed in {{ intune.device.last_signin_at|since }}{% endif %}</span></dd>
-        {% endif %}
       </dl>
-      {% if can(P.ASSET_WRITE) %}
-      <p class="props-action"><a href="/assets/{{ asset.id }}/intune">{{ "Expect it in Intune" if not asset.intune_managed else "Mark not managed" }}</a></p>
-      {% endif %}
+      {% if can(P.ASSET_WRITE) %}<p class="props-action"><a href="/assets/{{ asset.id }}/intune">{{ "Expect it in Intune" if not asset.intune_managed else "Mark not managed" }}</a></p>{% endif %}
+    </div>
+    {% elif device and not asset.intune_managed and intune.reason_label %}
+    <div class="props-side">
+      <dl class="props"><dt>Intune</dt><dd>Not managed<span class="cell-sub">{{ intune.reason_label }}{{ " · " ~ asset.intune_exempt_note if asset.intune_exempt_note }}</span></dd></dl>
+    </div>
+    {% elif device and asset.status in ("in_stock", "retired") and device.gone_since is none %}
+    <div class="props-side">
+      <dl class="props"><dt>Intune</dt><dd>Still enrolled, though it's {{ asset_status_label(asset.status)|lower }} here</dd></dl>
     </div>
     {% endif %}
     <div class="props-side">
@@ -92,4 +161,5 @@
     </div>
   </aside>
 </div>
+{% endif %}
 {% endblock %}

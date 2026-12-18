@@ -409,6 +409,8 @@ a.tag:hover { text-decoration-color: var(--ink); }
 
 .record-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .record-title .tag { font-size: 19px; font-weight: 600; letter-spacing: -0.03em; }
+.tabs a .icon { margin-right: 6px; vertical-align: -2px; color: var(--ink-3); }
+.see-all { margin-top: 4px; font-size: 13px; }
 .props { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px 12px; font-size: 13px; }
 .props dt { color: var(--ink-3); }
 .props dd { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
@@ -484,6 +486,8 @@ a.tile:hover { text-decoration: none; border-color: var(--line-strong); backgrou
 .loading { animation: pulse 1.6s ease-in-out infinite; }
 .table-wrap.table-flush { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 .panel-foot { padding: 10px 20px 14px; font-size: 12px; border-top: 1px solid var(--line); }
+.panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; font-size: 13px; }
+.panel-actions a, .panel-actions .link-btn { font: inherit; font-weight: 500; }
 .setup-steps { display: grid; gap: 6px; padding-left: 20px; list-style: decimal; font-size: 13px; color: var(--ink-2); }
 
 /* Timeline (history) */

@@ -50,6 +50,7 @@ from ithub.web.forms import (
 )
 from ithub.web.presenters import present_history
 from ithub.web.routes.auth import safe_next
+from ithub.web.routes.fleet import device_details_for, device_groups, hardware_service
 from ithub.web.templating import flash, is_htmx, render
 
 router = APIRouter(prefix="/assets", dependencies=[Depends(csrf_protect)])
@@ -370,7 +371,12 @@ def import_assets(
 def _intune_context(
     request: Request, db: Session, principal: Principal, asset: Asset
 ) -> dict[str, Any] | None:
-    """What the asset page's Intune panel shows (IT staff, once connected)."""
+    """What the asset page shows from Intune (IT staff, once connected).
+
+    For a linked device this includes the detail panels of the Intune tab,
+    laid out from what the last sync stored: building them never calls Graph.
+    The tab loads the on-demand extras itself, with htmx.
+    """
     settings: Settings = request.app.state.settings
     if not settings.graph_configured or not principal.can(Permission.ASSET_VIEW_ALL):
         return None
@@ -378,7 +384,7 @@ def _intune_context(
         select(AssetDeviceLink).where(AssetDeviceLink.asset_id == asset.id)
     )
     device = link.device if link else None
-    return {
+    context: dict[str, Any] = {
         "device": device,
         "matched_by": MatchMethod(link.matched_by) if link else None,
         "health": (
@@ -397,28 +403,59 @@ def _intune_context(
             if asset.intune_exempt_reason in {r.value for r in ExemptReason}
             else ""
         ),
+        "details": None,
+        "groups": [],
     }
+    if device is not None:
+        hardware = hardware_service(db, principal, settings, request).status(device)
+        details = device_details_for(db, device, asset, hardware)
+        context["details"] = details
+        context["groups"] = device_groups(device)
+    return context
+
+
+ASSET_TABS = ("overview", "intune", "requests", "history")
+# How much history the Overview tab shows before "See all history".
+RECENT_HISTORY = 5
 
 
 @router.get("/{asset_id}")
 def asset_detail(
-    request: Request, asset_id: RecordId, db: DbSession, principal: CurrentPrincipal
+    request: Request,
+    asset_id: RecordId,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    tab: str = "overview",
 ) -> Response:
-    """Show an asset with its metadata, linked requests and history."""
+    """Show an asset, and the Intune device linked to it, as one page.
+
+    ``tab`` picks the section: ``overview`` (the default), ``intune``,
+    ``requests`` or ``history``. Each is an ordinary link, so the page works
+    without JavaScript; an unknown or unavailable tab shows the overview.
+    """
     service = AssetService(db, principal)
     asset = service.get(asset_id)
     fields = MetadataFieldService(db, principal).list(include_inactive=True)
     entries = service.history(asset_id)
+    intune = _intune_context(request, db, principal, asset)
+    if tab not in ASSET_TABS or (
+        tab == "intune" and (intune is None or intune["device"] is None)
+    ):
+        tab = "overview"
+    requests = RequestService(db, principal).for_asset(asset_id)
+    history = present_history(
+        entries,
+        reference_labels(db, entries),
+        {field.key: field.label for field in fields},
+    )
     context = {
         "asset": asset,
         "fields": fields,
-        "intune": _intune_context(request, db, principal, asset),
-        "requests": RequestService(db, principal).for_asset(asset_id),
-        "history": present_history(
-            entries,
-            reference_labels(db, entries),
-            {field.key: field.label for field in fields},
-        ),
+        "intune": intune,
+        "tab": tab,
+        "requests": requests,
+        "history": history,
+        "recent_history": history[:RECENT_HISTORY],
     }
     return render(request, "assets/detail.html", context)
 
