@@ -471,7 +471,11 @@ a.tile:hover { text-decoration: none; border-color: var(--line-strong); backgrou
 .link-form { margin-top: 16px; }
 .link-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Fleet device page: Intune detail panels */
+/* Space below a panel above it (the Fleet page's "ITHub asset"), but not at
+   the top of a column (the asset page's Intune tab), so it lines up with the
+   aside. */
 .device-details { margin-top: 32px; }
+.device-details:first-child { margin-top: 0; }
 .details-head { flex-wrap: wrap; }
 .panel-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin-bottom: 16px; }
 .panel-pair .panel + .panel { margin-top: 0; }
