@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     ForeignKey,
     Index,
     MetaData,
@@ -170,8 +171,9 @@ class IntuneGroup(Base):
 class IntuneDevice(Base):
     """A snapshot of one Entra ID device seen in an Intune group.
 
-    ``primary_user`` is a user principal name, which is personal data: show
-    it, never log it.
+    ``primary_user`` (a user principal name), the other ``primary_user_*``
+    columns, ``phone_number`` and the users in ``hardware`` are personal data:
+    show them, never log them.
     """
 
     __tablename__ = "intune_devices"
@@ -201,6 +203,44 @@ class IntuneDevice(Base):
     # False after someone unlinked the device by hand: serial matching then
     # leaves it alone until it is linked again.
     auto_match: Mapped[bool] = mapped_column(default=True)
+
+    # Read with the serial number by the sync (Graph v1.0, refreshed weekly).
+    primary_user_id: Mapped[str] = mapped_column(
+        String(36), default="", server_default=""
+    )
+    primary_user_name: Mapped[str] = mapped_column(
+        String(256), default="", server_default=""
+    )
+    primary_user_email: Mapped[str] = mapped_column(
+        String(254), default="", server_default=""
+    )
+    wifi_mac: Mapped[str] = mapped_column(String(17), default="", server_default="")
+    ethernet_mac: Mapped[str] = mapped_column(String(17), default="", server_default="")
+    imei: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    meid: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    phone_number: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    carrier: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    storage_total_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    storage_free_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    is_encrypted: Mapped[bool | None]
+    is_supervised: Mapped[bool | None]
+    jailbroken: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    threat_state: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    cert_expires_at: Mapped[datetime | None]
+    grace_period_ends_at: Mapped[datetime | None]
+    enrolled_at: Mapped[datetime | None]
+    enrollment_type: Mapped[str] = mapped_column(
+        String(64), default="", server_default=""
+    )
+    ownership: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    management_agent: Mapped[str] = mapped_column(
+        String(64), default="", server_default=""
+    )
+    category: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    # Graph beta details, read when someone opens the device's page (see
+    # services/intune.py: DeviceHardwareService); None until then.
+    hardware: Mapped[dict[str, Any] | None]
+    hardware_checked_at: Mapped[datetime | None]
 
     memberships: Mapped[list["IntuneDeviceGroup"]] = relationship(
         back_populates="device", cascade="all, delete-orphan", lazy="selectin"
@@ -240,6 +280,19 @@ class AssetDeviceLink(Base):
 
     asset: Mapped[Asset] = relationship(lazy="joined")
     device: Mapped[IntuneDevice] = relationship(back_populates="link")
+
+
+class IntuneDeviceLookup(Base):
+    """One on-demand read of a device's Graph beta details, for the request budget."""
+
+    __tablename__ = "intune_device_lookups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("intune_devices.id"))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    started_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    requests: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class IntuneSyncRun(Base):

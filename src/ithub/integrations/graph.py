@@ -2,7 +2,9 @@
 
 Uses the client-credentials flow (an app registration with application
 permissions ``GroupMember.Read.All``, ``Device.Read.All`` and
-``DeviceManagementManagedDevices.Read.All``) and the standard library only.
+``DeviceManagementManagedDevices.Read.All``, plus the optional
+``User.ReadBasic.All`` to name the users who signed in to a device) and the
+standard library only.
 
 Every request is counted, ``$batch`` sub-requests individually, because Graph
 throttles per request; ``429``/``503`` answers are retried after the
@@ -28,6 +30,7 @@ from urllib.parse import quote, urlencode
 from ithub.domain.intune import normalize_object_id
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
+BETA_ROOT = "https://graph.microsoft.com/beta"
 LOGIN_ROOT = "https://login.microsoftonline.com"
 SCOPE = "https://graph.microsoft.com/.default"
 PAGE_SIZE = 999
@@ -54,6 +57,39 @@ _MANAGED_FIELDS = (
     "complianceState",
     "lastSyncDateTime",
     "userPrincipalName",
+    "userId",
+    "userDisplayName",
+    "emailAddress",
+    "wiFiMacAddress",
+    "ethernetMacAddress",
+    "imei",
+    "meid",
+    "phoneNumber",
+    "subscriberCarrier",
+    "totalStorageSpaceInBytes",
+    "freeStorageSpaceInBytes",
+    "isEncrypted",
+    "isSupervised",
+    "jailBroken",
+    "partnerReportedThreatState",
+    "managementCertificateExpirationDate",
+    "complianceGracePeriodExpirationDateTime",
+    "enrolledDateTime",
+    "deviceEnrollmentType",
+    "managedDeviceOwnerType",
+    "managementAgent",
+    "deviceCategoryDisplayName",
+)
+# Only on the beta endpoint, and ``hardwareInformation`` only on a single-device
+# GET: fetched when someone opens a device's page, never by the sync.
+_BETA_FIELDS = (
+    "id",
+    "hardwareInformation",
+    "physicalMemoryInBytes",
+    "processorArchitecture",
+    "joinType",
+    "autopilotEnrolled",
+    "usersLoggedOn",
 )
 
 
@@ -96,6 +132,65 @@ class ManagedDevice:
     compliance_state: str = ""
     last_checkin_at: datetime | None = None
     primary_user: str = ""
+    primary_user_id: str = ""
+    primary_user_name: str = ""
+    primary_user_email: str = ""
+    wifi_mac: str = ""
+    ethernet_mac: str = ""
+    imei: str = ""
+    meid: str = ""
+    phone_number: str = ""
+    carrier: str = ""
+    storage_total_bytes: int | None = None
+    storage_free_bytes: int | None = None
+    is_encrypted: bool | None = None
+    is_supervised: bool | None = None
+    jailbroken: str = ""
+    threat_state: str = ""
+    cert_expires_at: datetime | None = None
+    grace_period_ends_at: datetime | None = None
+    enrolled_at: datetime | None = None
+    enrollment_type: str = ""
+    ownership: str = ""
+    management_agent: str = ""
+    category: str = ""
+
+
+@dataclass(frozen=True)
+class SignIn:
+    """A user who signed in to a device, and when they last did."""
+
+    user_id: str
+    last_signin_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class DeviceHardware:
+    """Beta-only Intune details of one device, read when its page is opened."""
+
+    memory_bytes: int | None = None
+    processor_architecture: str = ""
+    join_type: str = ""
+    autopilot_enrolled: bool | None = None
+    ip_address: str = ""
+    subnet: str = ""
+    wired_ip_addresses: tuple[str, ...] = ()
+    bios_version: str = ""
+    tpm_version: str = ""
+    tpm_manufacturer: str = ""
+    os_edition: str = ""
+    os_build: str = ""
+    battery_health_percent: int | None = None
+    sign_ins: tuple[SignIn, ...] = ()
+
+
+@dataclass(frozen=True)
+class UserInfo:
+    """The name of an Entra user."""
+
+    user_id: str
+    display_name: str = ""
+    user_principal_name: str = ""
 
 
 class GraphError(Exception):
@@ -130,6 +225,12 @@ class GraphClient(Protocol):
         self, entra_device_ids: Sequence[str]
     ) -> dict[str, ManagedDevice]:
         """Return Intune records keyed by Entra device ID; unknown IDs are absent."""
+
+    def device_hardware(self, managed_device_id: str) -> DeviceHardware:
+        """Return one device's beta-only Intune details."""
+
+    def users(self, user_ids: Sequence[str]) -> dict[str, UserInfo]:
+        """Return user names keyed by ID; users Graph won't show are absent."""
 
 
 # Transport -----------------------------------------------------------------
@@ -240,6 +341,17 @@ def _flag(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
+def _count(value: Any) -> int | None:
+    """A non-negative whole number; Graph sends Int64 as a number or a string."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
 def entra_device_from(item: dict[str, Any]) -> EntraDevice:
     """Build an EntraDevice from a Graph ``device`` object."""
     return EntraDevice(
@@ -266,6 +378,72 @@ def managed_device_from(item: dict[str, Any]) -> ManagedDevice:
         compliance_state=_text(item.get("complianceState")),
         last_checkin_at=parse_graph_datetime(item.get("lastSyncDateTime")),
         primary_user=_text(item.get("userPrincipalName")),
+        primary_user_id=(normalize_object_id(_text(item.get("userId"))) or ""),
+        primary_user_name=_text(item.get("userDisplayName")),
+        primary_user_email=_text(item.get("emailAddress")),
+        wifi_mac=_text(item.get("wiFiMacAddress")),
+        ethernet_mac=_text(item.get("ethernetMacAddress")),
+        imei=_text(item.get("imei")),
+        meid=_text(item.get("meid")),
+        phone_number=_text(item.get("phoneNumber")),
+        carrier=_text(item.get("subscriberCarrier")),
+        storage_total_bytes=_count(item.get("totalStorageSpaceInBytes")) or None,
+        storage_free_bytes=_count(item.get("freeStorageSpaceInBytes")),
+        is_encrypted=_flag(item.get("isEncrypted")),
+        is_supervised=_flag(item.get("isSupervised")),
+        jailbroken=_text(item.get("jailBroken")),
+        threat_state=_text(item.get("partnerReportedThreatState")),
+        cert_expires_at=parse_graph_datetime(
+            item.get("managementCertificateExpirationDate")
+        ),
+        grace_period_ends_at=parse_graph_datetime(
+            item.get("complianceGracePeriodExpirationDateTime")
+        ),
+        enrolled_at=parse_graph_datetime(item.get("enrolledDateTime")),
+        enrollment_type=_text(item.get("deviceEnrollmentType")),
+        ownership=_text(item.get("managedDeviceOwnerType")),
+        management_agent=_text(item.get("managementAgent")),
+        category=_text(item.get("deviceCategoryDisplayName")),
+    )
+
+
+def device_hardware_from(item: dict[str, Any]) -> DeviceHardware:
+    """Build DeviceHardware from a beta ``managedDevice`` object."""
+    hardware = item.get("hardwareInformation")
+    if not isinstance(hardware, dict):
+        hardware = {}
+    wired = hardware.get("wiredIPv4Addresses")
+    sign_ins = []
+    for entry in item.get("usersLoggedOn") or []:
+        if not isinstance(entry, dict):
+            continue
+        user_id = normalize_object_id(_text(entry.get("userId")))
+        if user_id:
+            sign_ins.append(
+                SignIn(user_id, parse_graph_datetime(entry.get("lastLogOnDateTime")))
+            )
+    sign_ins.sort(key=lambda s: s.last_signin_at or datetime.min, reverse=True)
+    battery = _count(hardware.get("batteryHealthPercentage"))
+    return DeviceHardware(
+        # Graph reports 0 when it doesn't know the memory size.
+        memory_bytes=_count(item.get("physicalMemoryInBytes")) or None,
+        processor_architecture=_text(item.get("processorArchitecture")),
+        join_type=_text(item.get("joinType")),
+        autopilot_enrolled=_flag(item.get("autopilotEnrolled")),
+        ip_address=_text(hardware.get("ipAddressV4")),
+        subnet=_text(hardware.get("subnetAddress")),
+        wired_ip_addresses=(
+            tuple(text for text in (_text(v) for v in wired or []) if text)
+            if isinstance(wired, list)
+            else ()
+        ),
+        bios_version=_text(hardware.get("systemManagementBIOSVersion")),
+        tpm_version=_text(hardware.get("tpmVersion")),
+        tpm_manufacturer=_text(hardware.get("tpmManufacturer")),
+        os_edition=_text(hardware.get("operatingSystemEdition")),
+        os_build=_text(hardware.get("osBuildNumber")),
+        battery_health_percent=battery if battery and battery <= 100 else None,
+        sign_ins=tuple(sign_ins),
     )
 
 
@@ -380,6 +558,58 @@ class HttpGraphClient:
             found.update(self._batch_lookup(ids[start : start + BATCH_SIZE]))
         return found
 
+    def device_hardware(self, managed_device_id: str) -> DeviceHardware:
+        """Read one device's beta-only details (1 request).
+
+        ``hardwareInformation`` is left out of list and filter queries, so this
+        is one request per device: callers fetch it for a single device on
+        demand, never for the whole fleet.
+        """
+        device_id = self._guid(managed_device_id)
+        query = urlencode({"$select": ",".join(_BETA_FIELDS)}, quote_via=quote)
+        url = f"{BETA_ROOT}/deviceManagement/managedDevices/{device_id}?{query}"
+        payload = _json(self._request("GET", url).body)
+        return device_hardware_from(payload if isinstance(payload, dict) else {})
+
+    def users(self, user_ids: Sequence[str]) -> dict[str, UserInfo]:
+        """Look up user names, 20 per ``$batch`` request.
+
+        Reading users needs ``User.ReadBasic.All``, which the app may not have:
+        users Graph refuses or can't find are left out rather than raising.
+        """
+        ids = []
+        for raw in user_ids:
+            normalized = normalize_object_id(raw)
+            if normalized and normalized not in ids:
+                ids.append(normalized)
+        found: dict[str, UserInfo] = {}
+        for start in range(0, len(ids), BATCH_SIZE):
+            chunk = ids[start : start + BATCH_SIZE]
+            body = {
+                "requests": [
+                    {
+                        "id": str(index),
+                        "method": "GET",
+                        "url": f"/users/{user_id}"
+                        "?$select=id,displayName,userPrincipalName",
+                    }
+                    for index, user_id in enumerate(chunk, start=1)
+                ]
+            }
+            payload = self._post_json("/$batch", body, count=len(chunk))
+            for response in payload.get("responses", []):
+                if response.get("status") != 200:
+                    continue
+                item = response.get("body") or {}
+                user_id = normalize_object_id(_text(item.get("id")))
+                if user_id in chunk:
+                    found[user_id] = UserInfo(
+                        user_id,
+                        _text(item.get("displayName")),
+                        _text(item.get("userPrincipalName")),
+                    )
+        return found
+
     # Internals -------------------------------------------------------------
 
     @staticmethod
@@ -433,6 +663,15 @@ class HttpGraphClient:
                     raise GraphAuthError(
                         "Graph refused the Intune device lookup. Check that the "
                         "app has DeviceManagementManagedDevices.Read.All.",
+                        status,
+                    )
+                elif status == 400:
+                    # A malformed lookup fails for every device alike; skipping
+                    # it would silently stop serial numbers being read.
+                    message = _graph_message(response.get("body"))
+                    raise GraphError(
+                        "Graph rejected the Intune device lookup"
+                        + (f": {message}" if message else "."),
                         status,
                     )
                 elif status == 200:

@@ -468,6 +468,22 @@ a.tile:hover { text-decoration: none; border-color: var(--line-strong); backgrou
 .object-id { font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
 .link-form { margin-top: 16px; }
 .link-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Fleet device page: Intune detail panels */
+.device-details { margin-top: 32px; }
+.details-head { flex-wrap: wrap; }
+.panel-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin-bottom: 16px; }
+.panel-pair .panel + .panel { margin-top: 0; }
+.device-details .props { grid-template-columns: 120px minmax(0, 1fr); }
+.device-details .props .mono { font-size: 12.5px; }
+.meter { display: block; width: 100%; max-width: 200px; height: 6px; margin-top: 6px; }
+.meter-track { fill: var(--surface-sunken); }
+.meter-fill { fill: var(--accent); }
+.match-note { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-family: var(--font-sans); font-size: 12px; }
+.match-ok { color: var(--chip-green); }
+.match-warn { color: var(--chip-amber); }
+.loading { animation: pulse 1.6s ease-in-out infinite; }
+.table-wrap.table-flush { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.panel-foot { padding: 10px 20px 14px; font-size: 12px; border-top: 1px solid var(--line); }
 .setup-steps { display: grid; gap: 6px; padding-left: 20px; list-style: decimal; font-size: 13px; color: var(--ink-2); }
 
 /* Timeline (history) */
@@ -539,6 +555,7 @@ a.tile:hover { text-decoration: none; border-color: var(--line-strong); backgrou
 
 @media (max-width: 1024px) {
   .split { grid-template-columns: minmax(0, 1fr) 260px; }
+  .panel-pair { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .topbar-search { width: 220px; }
 }
