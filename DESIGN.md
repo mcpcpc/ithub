@@ -229,6 +229,9 @@ Reach for these before writing new CSS. Most have a macro in
 | Segmented bar | `m.fleet_bar(segments, label, tall=…)` + `m.bar_bracket(start, end, below=…)` | SVG rects sized with `x`/`width` attributes (the CSP forbids inline styles); 2px surface gap between parts, `<title>` per part, `role="img"` with a summary label |
 | Legend | `ul.legend` › `li` with `.swatch.fill-<bucket>` | Every segmented bar has one; numbers in `--ink`, labels in `--ink-2` |
 | Intune health | `m.intune_health(v)`, `m.device_name(device)` | Same never-hand-pick rule as the other status chips |
+| Panel pair | `.panel-pair` › two `.panel`s | Side-by-side panels in a page's main column (the device page's Intune details); one column from 1024px down |
+| Meter | `svg.meter` › `rect.meter-track` + `rect.meter-fill` sized with `width` | A one-value bar (storage used); SVG for the same CSP reason as the segmented bar |
+| Match note | `.match-note.match-ok` / `.match-warn` + icon | Under a value, compares it with ITHub's own record ("Matches the asset's MAC address") |
 
 ## Responsive behaviour
 
@@ -268,6 +271,7 @@ feel slow. Each one also works as a plain form.
 | Live search & filters | Assets list, Requests list | `form.toolbar` with `hx-get` to the same URL, `hx-target="#…-results"`, `hx-trigger="input delay:250ms, change, submit"`, `hx-push-url="true"`. The route returns only `_results.html` when `HX-Target` matches; otherwise the full page. A `<noscript>` Search button covers no-JS |
 | Dependent select | Location options on the asset and request forms | `hx-get` an `_options.html` fragment when the org changes |
 | Inline comment | Request detail | `hx-post` swaps the `#comments` section's `outerHTML`; validation errors re-render in place |
+| Deferred panel | Device page's Intune details | The partial renders with "Loading…" placeholders and `hx-get` + `hx-trigger="load"` + `hx-swap="outerHTML"`; the route does the slow work (a Graph read) and returns the same partial without the trigger, so it loads once |
 | Confirmed actions | `m.action_form(confirm=…)`, password reset | `hx-boost` + `hx-confirm`, `hx-push-url="false"` so the URL doesn't change |
 
 Rules:
