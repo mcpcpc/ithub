@@ -10,7 +10,7 @@ license = {file = "LICENSE"}
 dynamic = ["version"]
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi~=0.165.0",
+    "fastapi>=0.165,<0.169",
     "uvicorn[standard]>=0.55,<0.57",
     "sqlalchemy~=2.1",
     "alembic~=1.20",
