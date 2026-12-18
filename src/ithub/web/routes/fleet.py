@@ -5,14 +5,15 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import RedirectResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ithub.auth.csrf import csrf_protect
 from ithub.auth.dependencies import AppSettings, CurrentPrincipal, DbSession
 from ithub.config import Settings
-from ithub.db.models import IntuneGroup, Org
+from ithub.db.models import Asset, IntuneDevice, IntuneGroup, MetadataField, Org, User
 from ithub.domain.intune import DeviceHealth, MatchMethod
+from ithub.domain.metadata import FieldType
 from ithub.domain.roles import Permission, Principal
 from ithub.services.common import ValidationError, require
 from ithub.services.fleet import (
@@ -24,6 +25,8 @@ from ithub.services.fleet import (
     segments,
 )
 from ithub.services.intune import (
+    DeviceHardwareService,
+    HardwareStatus,
     IntuneLinkService,
     SyncTrigger,
     is_sync_running,
@@ -32,6 +35,7 @@ from ithub.services.intune import (
     requests_since,
 )
 from ithub.timeutil import utcnow
+from ithub.web.device_details import DeviceDetails, build_details
 from ithub.web.forms import FormData, RecordId, optional_int, page_number
 from ithub.web.templating import flash, is_htmx, render
 
@@ -206,7 +210,62 @@ def refresh(
     return RedirectResponse(target, status_code=303)
 
 
+def hardware_service(
+    db: Session, principal: Principal, settings: Settings, request: Request
+) -> DeviceHardwareService:
+    """Build the on-demand details service with the app's Graph client."""
+    return DeviceHardwareService(
+        db,
+        principal,
+        request.app.state.graph_client_factory,
+        budget=settings.intune_daily_request_budget,
+    )
+
+
+def _details(
+    db: Session,
+    device: IntuneDevice,
+    asset: Asset | None,
+    hardware: HardwareStatus,
+) -> DeviceDetails:
+    """Lay out the detail panels, with what ITHub knows to compare against."""
+    mac_fields = {
+        field.key: field.label
+        for field in db.scalars(
+            select(MetadataField).where(
+                MetadataField.field_type == FieldType.MAC_ADDRESS.value
+            )
+        )
+    }
+    names = {
+        entry.get("upn", "").casefold()
+        for entry in (hardware.data or {}).get("sign_ins", [])
+        if entry.get("upn")
+    } | ({device.primary_user.casefold()} if device.primary_user else set())
+    users_by_name: dict[str, User] = {}
+    if names:
+        for user in db.scalars(
+            select(User).where(
+                or_(
+                    func.lower(User.email).in_(names),
+                    func.lower(User.username).in_(names),
+                )
+            )
+        ):
+            for key in (user.email.casefold(), user.username.casefold()):
+                if key in names:
+                    users_by_name[key] = user
+    return build_details(
+        device,
+        asset=asset,
+        hardware=hardware,
+        mac_fields=mac_fields,
+        users_by_name=users_by_name,
+    )
+
+
 def _device_context(
+    request: Request,
     db: Session,
     principal: Principal,
     settings: Settings,
@@ -217,13 +276,16 @@ def _device_context(
 ) -> dict[str, Any]:
     device = IntuneLinkService(db, principal).device(device_id)
     link = device.link
+    asset = link.asset if link else None
+    hardware = hardware_service(db, principal, settings, request).status(device)
     return {
         "device": device,
+        "details": _details(db, device, asset, hardware),
         "groups": sorted(
             (m.group for m in device.memberships), key=lambda g: g.label.casefold()
         ),
         "health": fleet_service(db, principal, settings).health(device),
-        "asset": link.asset if link else None,
+        "asset": asset,
         "matched_by": MatchMethod(link.matched_by) if link else None,
         "stale_days": settings.intune_stale_days,
         "values": values or {},
@@ -240,8 +302,31 @@ def device_page(
     settings: AppSettings,
 ) -> Response:
     """One device as Intune reports it, and the asset it's linked to."""
-    context = _device_context(db, principal, settings, device_id)
+    context = _device_context(request, db, principal, settings, device_id)
     return render(request, "fleet/device.html", context)
+
+
+@router.get("/devices/{device_id}/details")
+def device_details(
+    request: Request,
+    device_id: RecordId,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    settings: AppSettings,
+) -> Response:
+    """The detail panels, after reading the beta-only details from Graph if due.
+
+    The device page loads this with htmx once it's on screen, so a slow Graph
+    answer never holds the page up.
+    """
+    hardware = hardware_service(db, principal, settings, request).refresh(device_id)
+    device = IntuneLinkService(db, principal).device(device_id)
+    asset = device.link.asset if device.link else None
+    context = {
+        "device": device,
+        "details": _details(db, device, asset, hardware),
+    }
+    return render(request, "fleet/_device_details.html", context)
 
 
 @router.post("/devices/{device_id}/link")
@@ -261,7 +346,7 @@ def link_device(
     except ValidationError as exc:
         db.rollback()
         context = _device_context(
-            db, principal, settings, device_id, values=form, errors=exc.errors
+            request, db, principal, settings, device_id, values=form, errors=exc.errors
         )
         return render(request, "fleet/device.html", context, status_code=422)
     flash(request, f"Linked to {link.asset.asset_tag}.")

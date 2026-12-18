@@ -33,6 +33,7 @@ from ithub.domain.intune import (
     normalize_serial,
 )
 from ithub.integrations.graph import (
+    DeviceHardware,
     EntraDevice,
     GraphAuthError,
     GraphError,
@@ -42,6 +43,7 @@ from ithub.integrations.graph import (
     HttpRequest,
     HttpResponse,
     ManagedDevice,
+    UserInfo,
     parse_graph_datetime,
     tls_context,
     urllib_transport,
@@ -84,6 +86,10 @@ class FakeGraph:
         self.managed: dict[str, ManagedDevice] = {}
         self.lookups: list[list[str]] = []
         self.fail: GraphError | None = None
+        self.hardware: dict[str, DeviceHardware] = {}
+        self.user_names: dict[str, UserInfo] = {}
+        self.hardware_calls: list[str] = []
+        self.hardware_fail: GraphError | None = None
         self.requests = 0
         self.waits = 0
 
@@ -144,6 +150,18 @@ class FakeGraph:
         self.lookups.append(ids)
         self.requests += -(-len(ids) // 20)
         return {i: self.managed[i] for i in ids if i in self.managed}
+
+    def device_hardware(self, managed_device_id: str) -> DeviceHardware:
+        self.hardware_calls.append(managed_device_id)
+        self.requests += 1
+        if self.hardware_fail is not None:
+            raise self.hardware_fail
+        return self.hardware.get(managed_device_id, DeviceHardware())
+
+    def users(self, user_ids):
+        ids = list(user_ids)
+        self.requests += len(ids)
+        return {i: self.user_names[i] for i in ids if i in self.user_names}
 
 
 # Domain ----------------------------------------------------------------------

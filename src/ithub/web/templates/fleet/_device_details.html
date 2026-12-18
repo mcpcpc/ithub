@@ -1,0 +1,93 @@
+{# The Intune detail panels on a device page. While the on-demand details are
+   due, the page loads this partial again with htmx, which reads them from
+   Graph and swaps the whole block. #}
+{% import "_macros.html" as m with context %}
+{% set hw = details.hardware %}
+
+{% macro row(r) -%}
+<dt>{{ r.label }}</dt>
+<dd{% if r.kind == "mono" and not r.state %} class="mono"{% endif %}>
+  {%- if r.state == "loading" %}<span class="muted loading">Loading…</span>
+  {%- elif r.state == "missing" %}<span class="muted">Not reported</span>
+  {%- elif r.kind == "chip" %}<span class="chip{% if r.tone and r.tone != 'grey' %} chip-{{ r.tone }}{% endif %}">{{ r.value }}</span>
+  {%- elif r.kind == "date" %}{% if r.value %}{{ r.value }} {% endif %}{{ m.when(r.when) }}
+  {%- elif r.kind == "storage" %}{{ r.value }}<svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="meter-track" width="100" height="6" rx="3"></rect><rect class="meter-fill" width="{{ r.meter }}" height="6" rx="3"></rect></svg>
+  {%- else %}{{ r.value }}{% endif %}
+  {%- if r.sub and not r.state %}<span class="cell-sub">{{ r.sub }}</span>{% endif %}
+  {%- if r.check %}<span class="match-note match-{{ r.check[0] }}">{{ m.icon("circle-check" if r.check[0] == "ok" else "triangle-alert", "icon icon-sm") }}{{ r.check[1] }}</span>{% endif -%}
+</dd>
+{%- endmacro %}
+
+<div id="device-details" class="device-details"{% if hw.due %} hx-get="/fleet/devices/{{ device.id }}/details" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"{% endif %}>
+  {% if not details.reported %}
+  <section class="panel" aria-labelledby="details-heading">
+    <div class="panel-head"><h2 id="details-heading">Intune details</h2></div>
+    <div class="panel-body"><p class="muted">{% if device.details_checked_at is none %}Network, security and enrollment details arrive with the next sync.{% else %}Not enrolled in Intune: only its Entra ID details are available.{% endif %}</p></div>
+  </section>
+  {% else %}
+  <div class="section-head details-head">
+    <h2>Intune details</h2>
+    <span class="as-of">Read from Intune {{ device.details_checked_at|since }}{% if hw.data is not none and hw.checked_at %} · hardware {{ hw.checked_at|since }}{% endif %}</span>
+  </div>
+
+  {% if hw.over_budget %}
+  <div class="alert alert-info" role="status">{{ m.icon("info") }}<p>Today's Graph request budget is used up, so memory, TPM, IP address and recent sign-ins {{ "weren't refreshed" if hw.data is not none else "can't be read" }} until tomorrow.</p></div>
+  {% elif hw.error %}
+  <div class="alert alert-warning" role="status">{{ m.icon("triangle-alert") }}<p>Couldn't read the hardware details from Intune{% if hw.data is not none %}, so these are from {{ hw.checked_at|since }}{% endif %}. {{ hw.error }}</p></div>
+  {% endif %}
+  {% if details.owner_mismatch %}
+  <div class="alert alert-warning">{{ m.icon("triangle-alert") }}<p><strong>Intune's primary user isn't the asset's owner.</strong> Intune says {{ details.owner_mismatch[0] }}; ITHub says {{ details.owner_mismatch[1] }}. One of them is probably out of date.</p></div>
+  {% endif %}
+
+  {% for pair in details.pairs %}
+  <div class="panel-pair">
+    {% for panel in pair %}
+    <section class="panel" aria-labelledby="{{ panel.key }}-heading">
+      <div class="panel-head"><h2 id="{{ panel.key }}-heading">{{ panel.title }}</h2></div>
+      <div class="panel-body"><dl class="props">{% for r in panel.rows %}{{ row(r) }}{% endfor %}</dl></div>
+    </section>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  <section class="panel users-panel" aria-labelledby="users-heading">
+    <div class="panel-head"><h2 id="users-heading">Users</h2></div>
+    <div class="panel-body">
+      <dl class="props">
+        <dt>Primary user</dt>
+        <dd>
+          {%- if device.primary_user %}{{ device.primary_user_name or device.primary_user }}{% if device.primary_user_name %}<span class="cell-sub">{{ device.primary_user }}</span>{% endif %}
+          {%- if details.primary_is_owner %}<span class="match-note match-ok">{{ m.icon("circle-check", "icon icon-sm") }}The asset's owner</span>
+          {%- elif details.primary_is_owner is sameas false %}<span class="match-note match-warn">{{ m.icon("triangle-alert", "icon icon-sm") }}Not the asset's owner</span>{% endif %}
+          {%- else %}<span class="muted">None (shared or userless device)</span>{% endif -%}
+        </dd>
+        {% if device.primary_user_email and device.primary_user_email|lower != device.primary_user|lower %}
+        <dt>Email</dt><dd>{{ device.primary_user_email }}</dd>
+        {% endif %}
+      </dl>
+    </div>
+    {% if details.show_sign_ins %}
+    <div class="table-wrap table-flush">
+      <table class="table">
+        <caption class="visually-hidden">Users who signed in to this device recently</caption>
+        <thead><tr><th scope="col">Recent sign-ins</th><th scope="col">Last signed in</th><th scope="col">In ITHub</th></tr></thead>
+        <tbody>
+          {% for s in details.sign_ins %}
+          <tr class="card-grid">
+            <td class="c-lead">{% if s.name or s.upn %}{{ s.name or s.upn }}{% if s.name and s.upn %}<span class="cell-sub">{{ s.upn }}</span>{% endif %}{% else %}<span class="muted">Unknown user</span><span class="cell-sub object-id">{{ s.user_id }}</span>{% endif %}</td>
+            <td class="c-trail">{% if s.last_signin_at %}{{ m.age(s.last_signin_at) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="c-line2">{% if s.is_owner %}<span class="chip chip-green">Asset owner</span>{% elif s.ithub_user %}{{ s.ithub_user.display_name }}{% else %}<span class="muted">Not in ITHub</span>{% endif %}{% if s.is_primary %} <span class="chip chip-outline">Primary user</span>{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3"><span class="muted{% if hw.due %} loading{% endif %}">{{ "Loading…" if hw.due else "Intune hasn't reported anyone signing in." }}</span></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if details.sign_ins|rejectattr("upn")|list %}
+    <p class="panel-foot muted">Names need the Graph permission <code>User.ReadBasic.All</code>; without it, users show by object ID.</p>
+    {% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>

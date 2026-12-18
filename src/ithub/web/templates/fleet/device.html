@@ -47,6 +47,8 @@
       </div>
     </section>
 
+    {% include "fleet/_device_details.html" %}
+
     <section class="section" aria-labelledby="groups-heading">
       <div class="section-head"><h2 id="groups-heading">Intune groups<span class="count">{{ groups|length }}</span></h2></div>
       {% if groups %}

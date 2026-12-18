@@ -4,6 +4,8 @@ import re
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from ithub.domain.metadata import normalize_mac
+
 # Placeholder serials that firmware ships when the OEM didn't set one. They
 # are shared by unrelated machines, so they must never link a device.
 _JUNK_SERIALS = frozenset(
@@ -131,3 +133,83 @@ def normalize_object_id(raw: str) -> str | None:
     """Return a lower-case Entra object ID, or None when ``raw`` isn't a GUID."""
     text = raw.strip().strip("{}").lower()
     return text if _GUID.match(text) else None
+
+
+# Device details ------------------------------------------------------------
+# Graph reports these as enum names; unknown values fall back to a readable
+# form of the raw name, so a new Graph value never breaks a page.
+
+ENROLLMENT_TYPES = {
+    "userEnrollment": "Company Portal",
+    "deviceEnrollmentManager": "Device enrollment manager",
+    "appleBulkWithUser": "Apple automated enrollment",
+    "appleBulkWithoutUser": "Apple automated enrollment, no user",
+    "windowsAzureADJoin": "Microsoft Entra join",
+    "windowsBulkUserless": "Windows bulk enrollment",
+    "windowsAutoEnrollment": "Windows automatic enrollment",
+    "windowsBulkAzureDomainJoin": "Windows bulk Entra join",
+    "windowsCoManagement": "Co-management",
+    "windowsAzureADJoinUsingDeviceAuth": "Microsoft Entra join (device auth)",
+    "appleUserEnrollment": "Apple User Enrollment",
+    "appleUserEnrollmentWithServiceAccount": "Apple User Enrollment",
+}
+OWNERSHIP = {"company": "Corporate", "personal": "Personal"}
+MANAGEMENT_AGENTS = {
+    "mdm": "Intune",
+    "eas": "Exchange ActiveSync",
+    "easMdm": "Intune and Exchange ActiveSync",
+    "intuneClient": "Intune PC client",
+    "easIntuneClient": "Intune PC client and Exchange ActiveSync",
+    "configurationManagerClient": "Configuration Manager",
+    "configurationManagerClientMdm": "Co-managed: Intune and Configuration Manager",
+    "configurationManagerClientMdmEas": "Co-managed: Intune and Configuration Manager",
+    "jamf": "Jamf",
+    "googleCloudDevicePolicyController": "Google Cloud",
+    "microsoft365ManagedMdm": "Microsoft 365",
+    "msSense": "Microsoft Defender for Endpoint",
+    "intuneAosp": "Intune (Android Open Source Project)",
+}
+JOIN_TYPES = {
+    "azureADJoined": "Microsoft Entra joined",
+    "azureADRegistered": "Microsoft Entra registered",
+    "hybridAzureADJoined": "Microsoft Entra hybrid joined",
+}
+ARCHITECTURES = {"x86": "x86", "x64": "x64", "arm": "ARM", "arM64": "ARM64"}
+# Threat level reported by a Mobile Threat Defense partner (e.g. Defender),
+# with the chip tone it gets.
+THREAT_STATES = {
+    "activated": ("Activated", "grey"),
+    "deactivated": ("Deactivated", "grey"),
+    "secured": ("Secure", "green"),
+    "lowSeverity": ("Low threat", "amber"),
+    "mediumSeverity": ("Medium threat", "amber"),
+    "highSeverity": ("High threat", "red"),
+    "unresponsive": ("Not responding", "amber"),
+    "compromised": ("Compromised", "red"),
+    "misconfigured": ("Misconfigured", "amber"),
+}
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_MOBILE_SYSTEMS = ("ios", "ipados", "android", "windows mobile")
+
+
+def graph_label(labels: dict[str, str], value: str) -> str:
+    """Return the label for a Graph enum value; empty for blank or ``unknown``."""
+    if not value or value.lower() in {"unknown", "none"}:
+        return ""
+    if value in labels:
+        return labels[value]
+    words = _CAMEL.sub(" ", value).strip()
+    return words[:1].upper() + words[1:].lower()
+
+
+def is_mobile(operating_system: str) -> bool:
+    """True for phones and tablets: they report IMEI, carrier and jailbreak."""
+    return operating_system.strip().lower().startswith(_MOBILE_SYSTEMS)
+
+
+def normalize_reported_mac(raw: str) -> str:
+    """A MAC Intune reported, as ``AA:BB:CC:DD:EE:FF``; empty if it isn't one."""
+    try:
+        return normalize_mac(raw) if raw else ""
+    except ValueError:
+        return ""

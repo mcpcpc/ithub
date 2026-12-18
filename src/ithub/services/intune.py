@@ -1,8 +1,11 @@
 """Intune groups, the Graph sync that snapshots them, and asset-device links.
 
-Pages never call Graph. ``IntuneSync`` copies group members into
-``intune_devices`` on a schedule or on request, and everything the UI shows is
-read from that snapshot (see ``services/fleet.py``).
+``IntuneSync`` copies group members into ``intune_devices`` on a schedule or
+on request, and everything the UI shows is read from that snapshot (see
+``services/fleet.py``). The one exception is ``DeviceHardwareService``: Graph
+only gives some details (memory, TPM, IP address, recent sign-ins) on its beta
+endpoint one device at a time, so they are read when someone opens a device's
+page, cached for an hour and counted against the daily request budget.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from ithub.db.models import (
     AssetDeviceLink,
     IntuneDevice,
     IntuneDeviceGroup,
+    IntuneDeviceLookup,
     IntuneGroup,
     IntuneSyncRun,
     Org,
@@ -32,10 +36,16 @@ from ithub.domain.events import (
     IntuneGroupAdded,
     IntuneGroupUpdated,
 )
-from ithub.domain.intune import MatchMethod, normalize_object_id, normalize_serial
+from ithub.domain.intune import (
+    MatchMethod,
+    normalize_object_id,
+    normalize_reported_mac,
+    normalize_serial,
+)
 from ithub.domain.roles import Permission, Principal
 from ithub.events.outbox import record_event
 from ithub.integrations.graph import (
+    DeviceHardware,
     EntraDevice,
     GraphClient,
     GraphError,
@@ -309,6 +319,152 @@ class IntuneLinkService:
         self._session.expire(device, ["link"])
 
 
+# Device hardware (on demand) -------------------------------------------------
+
+# How long details read from Graph's beta endpoint are reused, and how soon a
+# failed read is tried again.
+HARDWARE_TTL = timedelta(hours=1)
+HARDWARE_RETRY = timedelta(minutes=5)
+
+
+@dataclass(frozen=True)
+class HardwareStatus:
+    """What the device page can show of the on-demand details, and why."""
+
+    data: dict | None = None
+    checked_at: datetime | None = None
+    error: str = ""
+    # True when the page should ask for a fresh read (it's missing or old).
+    due: bool = False
+    over_budget: bool = False
+    unavailable: bool = False
+
+
+class DeviceHardwareService:
+    """Read a device's Graph beta details when its page is opened (IT staff).
+
+    One request for the device, plus one per user who signed in to it (to
+    name them), at most once an hour per device and never past the daily
+    request budget. Each read is logged in ``intune_device_lookups``.
+    """
+
+    def __init__(
+        self,
+        session: Session,
+        principal: Principal,
+        client_factory: GraphClientFactory | None,
+        *,
+        budget: int,
+        now: Callable[[], datetime] = utcnow,
+    ) -> None:
+        self._session = session
+        self._principal = principal
+        self._client_factory = client_factory
+        self._budget = budget
+        self._now = now
+
+    def status(self, device: IntuneDevice) -> HardwareStatus:
+        """Return the cached details and whether a fresh read is due; no Graph."""
+        require(self._principal, Permission.ASSET_VIEW_ALL)
+        data = device.hardware
+        error = (data or {}).get("error", "") if data else ""
+        checked = device.hardware_checked_at
+        unavailable = self._client_factory is None or not device.managed_device_id
+        fresh = checked is not None and checked > self._now() - (
+            HARDWARE_RETRY if error else HARDWARE_TTL
+        )
+        return HardwareStatus(
+            data=data if data and data.get("read") else None,
+            checked_at=checked,
+            error=error,
+            due=not unavailable and not fresh,
+            unavailable=unavailable,
+        )
+
+    def refresh(self, device_id: int) -> HardwareStatus:
+        """Read the device's details from Graph if they're due and budget allows."""
+        require(self._principal, Permission.ASSET_VIEW_ALL)
+        device = IntuneLinkService(self._session, self._principal).device(device_id)
+        status = self.status(device)
+        if not status.due:
+            return status
+        now = self._now()
+        if requests_since(self._session, now - timedelta(days=1)) >= self._budget:
+            return HardwareStatus(
+                data=status.data,
+                checked_at=status.checked_at,
+                over_budget=True,
+            )
+        client = self._client_factory()
+        before = getattr(client, "requests", 0)
+        previous = {k: v for k, v in (device.hardware or {}).items() if k != "error"}
+        error = None
+        try:
+            hardware = client.device_hardware(device.managed_device_id)
+            names = client.users([s.user_id for s in hardware.sign_ins])
+            data = _hardware_json(hardware, names)
+        except GraphNotFoundError:
+            error = "Intune no longer has this device."
+        except GraphError as exc:
+            error = str(exc)
+        if error is not None:
+            data = {**previous, "error": error}
+        device.hardware = data
+        device.hardware_checked_at = now
+        self._session.add(
+            IntuneDeviceLookup(
+                device_id=device.id,
+                actor_id=self._principal.id,
+                started_at=now,
+                requests=getattr(client, "requests", 0) - before,
+                error=error,
+            )
+        )
+        self._session.commit()
+        return self.status(device)
+
+
+def _hardware_json(hardware: DeviceHardware, names: dict) -> dict:
+    """The JSON stored in ``IntuneDevice.hardware`` (dates as ISO strings)."""
+    return {
+        "read": True,
+        "memory_bytes": hardware.memory_bytes,
+        "processor_architecture": hardware.processor_architecture,
+        "join_type": hardware.join_type,
+        "autopilot_enrolled": hardware.autopilot_enrolled,
+        "ip_address": hardware.ip_address,
+        "subnet": hardware.subnet,
+        "wired_ip_addresses": list(hardware.wired_ip_addresses),
+        "bios_version": hardware.bios_version,
+        "tpm_version": hardware.tpm_version,
+        "tpm_manufacturer": hardware.tpm_manufacturer,
+        "os_edition": hardware.os_edition,
+        "os_build": hardware.os_build,
+        "battery_health_percent": hardware.battery_health_percent,
+        "sign_ins": [
+            {
+                "user_id": sign_in.user_id,
+                "last_signin_at": (
+                    sign_in.last_signin_at.isoformat()
+                    if sign_in.last_signin_at
+                    else None
+                ),
+                "name": (
+                    names[sign_in.user_id].display_name
+                    if sign_in.user_id in names
+                    else ""
+                ),
+                "upn": (
+                    names[sign_in.user_id].user_principal_name
+                    if sign_in.user_id in names
+                    else ""
+                ),
+            }
+            for sign_in in hardware.sign_ins
+        ],
+    }
+
+
 # Sync ----------------------------------------------------------------------
 
 
@@ -535,6 +691,7 @@ class IntuneSync:
             device.compliance_state = record.compliance_state[:32]
             device.last_checkin_at = record.last_checkin_at
             device.primary_user = record.primary_user[:254]
+            _store_details(device, record)
 
     def _match(self, session: Session, counters: _Counters) -> None:
         """Link each device to the asset whose tag is its serial number.
@@ -598,6 +755,32 @@ class IntuneSync:
         session.flush()
 
 
+def _store_details(device: IntuneDevice, record: ManagedDevice) -> None:
+    """Copy the network, security, enrollment and user details of ``record``."""
+    device.primary_user_id = record.primary_user_id[:36]
+    device.primary_user_name = record.primary_user_name[:256]
+    device.primary_user_email = record.primary_user_email[:254]
+    device.wifi_mac = normalize_reported_mac(record.wifi_mac)
+    device.ethernet_mac = normalize_reported_mac(record.ethernet_mac)
+    device.imei = record.imei[:32]
+    device.meid = record.meid[:32]
+    device.phone_number = record.phone_number[:32]
+    device.carrier = record.carrier[:64]
+    device.storage_total_bytes = record.storage_total_bytes
+    device.storage_free_bytes = record.storage_free_bytes
+    device.is_encrypted = record.is_encrypted
+    device.is_supervised = record.is_supervised
+    device.jailbroken = record.jailbroken[:16]
+    device.threat_state = record.threat_state[:32]
+    device.cert_expires_at = record.cert_expires_at
+    device.grace_period_ends_at = record.grace_period_ends_at
+    device.enrolled_at = record.enrolled_at
+    device.enrollment_type = record.enrollment_type[:64]
+    device.ownership = record.ownership[:16]
+    device.management_agent = record.management_agent[:64]
+    device.category = record.category[:128]
+
+
 def _serial_match(candidates: Sequence[Asset]) -> Asset | None:
     """The one asset a serial number points at, or None when it's ambiguous.
 
@@ -640,15 +823,18 @@ def last_success(session: Session) -> IntuneSyncRun | None:
 
 
 def requests_since(session: Session, since: datetime) -> int:
-    """Return the Graph requests made by runs started after ``since``."""
-    return (
-        session.scalar(
-            select(func.coalesce(func.sum(IntuneSyncRun.requests), 0)).where(
-                IntuneSyncRun.started_at >= since
-            )
+    """Return the Graph requests made since ``since``: syncs and device lookups."""
+    runs = session.scalar(
+        select(func.coalesce(func.sum(IntuneSyncRun.requests), 0)).where(
+            IntuneSyncRun.started_at >= since
         )
-        or 0
     )
+    lookups = session.scalar(
+        select(func.coalesce(func.sum(IntuneDeviceLookup.requests), 0)).where(
+            IntuneDeviceLookup.started_at >= since
+        )
+    )
+    return (runs or 0) + (lookups or 0)
 
 
 def refresh_available_at(
