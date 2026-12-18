@@ -290,8 +290,6 @@ def _device_context(
         "details": device_details_for(db, device, asset, hardware),
         "groups": device_groups(device),
         "health": fleet_service(db, principal, settings).health(device),
-        "asset": asset,
-        "stale_days": settings.intune_stale_days,
         "values": values or {},
         "errors": errors or {},
     }
