@@ -1,0 +1,25 @@
+{# A device's identity and sign-in facts as Intune reports them. Needs `device`
+   and `details`. Primary user and compliance show here only when the Intune
+   detail panels don't (an Entra-only device), so neither appears twice. #}
+{% import "_macros.html" as m with context %}
+<aside class="panel" aria-label="Device properties">
+  <div class="props-side">
+    <dl class="props">
+      <dt>Serial</dt><dd>{% if device.serial_number %}<span class="tag">{{ device.serial_number }}</span>{% else %}<span class="muted">Not reported</span>{% endif %}</dd>
+      {% if not details.reported %}
+      <dt>Primary user</dt><dd>{{ device.primary_user or "—" }}</dd>
+      {% set states = {"compliant": "Compliant", "noncompliant": "Not compliant", "ingraceperiod": "In grace period", "conflict": "Conflicting policies", "error": "Error", "configmanager": "Managed by Configuration Manager"} %}
+      <dt>Compliance</dt><dd>{{ states.get((device.compliance_state or "")|lower) or ("Compliant" if device.is_compliant else "Not compliant" if device.is_compliant is sameas false else "Unknown") }}{% if device.non_compliant_since %}<span class="cell-sub">Since {{ device.non_compliant_since|date }}</span>{% endif %}</dd>
+      {% endif %}
+      <dt>Enabled</dt><dd>{{ "Yes" if device.account_enabled else "No" if device.account_enabled is sameas false else "—" }}</dd>
+    </dl>
+  </div>
+  <div class="props-side">
+    <dl class="props">
+      <dt>Last sign-in</dt><dd>{% if device.last_signin_at %}{{ m.age(device.last_signin_at) }}{% else %}<span class="muted">Never</span>{% endif %}</dd>
+      <dt>Last check-in</dt><dd>{% if device.last_checkin_at %}{{ m.age(device.last_checkin_at) }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+      <dt>First seen</dt><dd>{{ m.when(device.first_seen_at) }}</dd>
+      <dt>Synced</dt><dd>{{ m.age(device.last_seen_at) }}</dd>
+    </dl>
+  </div>
+</aside>

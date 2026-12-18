@@ -1,4 +1,4 @@
-"""The Intune detail panels on a Fleet device page: which rows, worded how.
+"""The Intune detail panels on a device page: which rows, worded how.
 
 Rows that don't apply to the device's platform are left out (no IMEI on a
 laptop, no BIOS on a phone); rows that apply but that Intune left blank say

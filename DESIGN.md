@@ -187,6 +187,16 @@ body             one of the layouts below
   related requests, comments, history) + a 300px `<aside class="panel">` of
   properties (`.props` definition list) and actions. On phones the aside moves
   **above** the main column, so status and actions come first.
+- **Asset page** (`assets/detail.html`): the one page for an asset *and* the
+  Intune device linked to it. Each fact has one home: the header has the
+  tag, the asset status chip, the Intune health chip and the asset's name; the
+  aside has ITHub's properties (and an Intune line only when something needs
+  explaining); the Overview's Intune panel has what the scheduled sync stored
+  (no Graph calls). `nav.tabs` (`?tab=overview`, `intune`, `requests`,
+  `history`) carries the request count. The Intune tab reuses the
+  `fleet/_device_*.html` partials. A linked
+  `/fleet/devices/{id}` redirects to the asset's Intune tab, so the Fleet
+  device page only ever shows devices with no asset.
 - **Form page**: one `<form class="panel">` made of `.form-section`s (an `h2`, a
   `.hint`, then a two-column `.form-grid`), ending in a `.form-actions` bar
   (Cancel left via `.spacer`, primary right). `.narrow` (560px) for short forms.
@@ -225,7 +235,7 @@ Reach for these before writing new CSS. Most have a macro in
 | History timeline | `m.history(items)` | Grouped by Today / Yesterday / date; long change lists collapse into `<details>` |
 | Comments | `requests/_comments.html` | Staff get an "IT" `.staff` badge |
 | Card list | `ul.cards` › `li.card-row` | The user home page's "Your equipment" |
-| Stat tiles | `ul.tiles` › `li.tile` (or `a.tile` when it opens a worklist) with `.tile-label`, `.tile-value`, `.tile-sub` | Fleet overview headline numbers; 5 → 3 → 2 columns as the page narrows |
+| Stat tiles | `ul.tiles` › `li.tile` (or `a.tile` when it opens a worklist) with `.tile-label`, `.tile-value`, `.tile-sub` | Fleet overview headline numbers; 5 → 3 → 2 columns as the page narrows. |
 | Segmented bar | `m.fleet_bar(segments, label, tall=…)` + `m.bar_bracket(start, end, below=…)` | SVG rects sized with `x`/`width` attributes (the CSP forbids inline styles); 2px surface gap between parts, `<title>` per part, `role="img"` with a summary label |
 | Legend | `ul.legend` › `li` with `.swatch.fill-<bucket>` | Every segmented bar has one; numbers in `--ink`, labels in `--ink-2` |
 | Intune health | `m.intune_health(v)`, `m.device_name(device)` | Same never-hand-pick rule as the other status chips |

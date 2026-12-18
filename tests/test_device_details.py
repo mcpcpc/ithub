@@ -406,9 +406,15 @@ class DevicePageTests(base.IntuneAppTestCase):
         )  # fmt: skip
         self.synced()  # links the asset by serial
         self.url = f"/fleet/devices/{self.device(1).id}"
+        self.page_url = f"/assets/{self.asset.id}?tab=intune"
+
+    def test_linked_device_page_redirects_to_the_asset(self):
+        response = self.browser("tech1").get(self.url)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], self.page_url)
 
     def test_page_shows_synced_details_and_loads_the_rest(self):
-        page = self.browser("tech1").get(self.url).text
+        page = self.browser("tech1").get(self.page_url).text
         self.assertIn("5C:BA:EF:04:21:7A", page)
         self.assertIn("Matches the asset&#39;s MAC address", page)
         self.assertIn("Encrypted", page)
@@ -416,6 +422,31 @@ class DevicePageTests(base.IntuneAppTestCase):
         self.assertIn("Loading…", page)
         self.assertIn("Intune's primary user isn't the asset's owner", page)
         self.assertEqual(self.graph.hardware_calls, [])  # the page itself never calls
+
+    def test_overview_summarizes_the_synced_details(self):
+        page = self.browser("tech1").get(f"/assets/{self.asset.id}").text
+        self.assertIn('id="intune-heading"', page)
+        self.assertIn("Encrypted", page)
+        self.assertIn("Not the asset's owner", page)  # Intune's primary user
+        self.assertEqual(page.count(">Compliant<"), 1)  # only the header chip
+        intune_tab = self.browser("tech1").get(self.page_url).text
+        self.assertNotIn("<dt>Compliance</dt><dd>Compliant", intune_tab)
+        self.assertIn('href="?tab=intune"', page)
+        self.assertNotIn("hx-get", page)  # the overview never spends Graph budget
+        self.assertNotIn("Loading…", page)
+
+    def test_unknown_tab_shows_the_overview(self):
+        page = self.browser("tech1").get(f"/assets/{self.asset.id}?tab=nope").text
+        self.assertIn('id="intune-heading"', page)
+
+    def test_owner_sees_no_intune_tab(self):
+        browser = self.browser("user1")
+        page = browser.get(f"/assets/{self.asset.id}").text
+        self.assertNotIn("?tab=intune", page)
+        self.assertNotIn('id="intune-heading"', page)
+        page = browser.get(self.page_url).text  # falls back to the overview
+        self.assertNotIn("Intune details", page)
+        self.assertNotIn("5C:BA:EF:04:21:7A", page.split("Metadata")[0])
 
     def test_details_partial_reads_graph_once(self):
         browser = self.browser("tech1")
@@ -426,7 +457,7 @@ class DevicePageTests(base.IntuneAppTestCase):
         self.assertIn("10.42.16.83", partial)
         self.assertIn("Asset owner", partial)  # user1 signed in and owns the asset
         self.assertIn("Someone Else", partial)  # primary user, named from the sync
-        page = browser.get(self.url).text
+        page = browser.get(self.page_url).text
         self.assertIn("32 GB", page)
         self.assertNotIn(f'hx-get="{self.url}/details"', page)
         self.assertEqual(self.graph.hardware_calls, [guid(3001)])

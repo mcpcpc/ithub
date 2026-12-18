@@ -288,6 +288,23 @@ class AssetFlowTests(AppTestCase):
         self.assertIn("updated the asset", history)
         self.assertIn("Org A", history)  # org_id resolved to its name
 
+    def test_detail_tabs(self):
+        tech = self.browser("tech1")
+        tech.post("/assets/new", self.form())
+        asset = self.session.scalar(select(Asset).where(Asset.asset_tag == "IT-100"))
+        url = f"/assets/{asset.id}"
+        for n in range(6):
+            tech.post(f"{url}/edit", self.form(name=f"Rename {n}", version=str(n + 1)))
+        self.dispatch()
+        overview = tech.get(url).text
+        self.assertIn("See all 7 changes", overview)  # five shown, then a link
+        self.assertNotIn("created the asset", overview)
+        self.assertNotIn("?tab=intune", overview)  # no Intune without Graph
+        self.assertIn("created the asset", tech.get(url + "?tab=history").text)
+        requests = tech.get(url + "?tab=requests").text
+        self.assertIn("No requests for this asset", requests)
+        self.assertNotIn("Metadata", requests)
+
     def test_validation_errors_redisplay_form(self):
         tech = self.browser("tech1")
         response = tech.post(
