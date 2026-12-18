@@ -28,6 +28,7 @@ from ithub.services.intune import (
 )
 from ithub.web.device_details import (
     build_details,
+    compliance,
     format_bytes,
     format_memory,
     relative_long,
@@ -375,6 +376,32 @@ class BuildDetailsTests(unittest.TestCase):
         )  # fmt: skip
         self.assertFalse(details.reported)
         self.assertNotIn("Storage", self.rows(details, "hardware"))
+
+
+class ComplianceTests(unittest.TestCase):
+    def label(self, is_compliant, state):
+        device = IntuneDevice(is_compliant=is_compliant, compliance_state=state)
+        return compliance(device)
+
+    def test_the_per_sync_flag_wins_over_a_stale_state(self):
+        # compliance_state is re-read weekly, is_compliant on every sync
+        self.assertEqual(self.label(False, "compliant"), ("Not compliant", "red"))
+        self.assertEqual(self.label(True, "noncompliant"), ("Compliant", "green"))
+        self.assertEqual(self.label(True, "ingraceperiod"), ("Compliant", "green"))
+
+    def test_the_state_adds_detail_when_it_agrees(self):
+        self.assertEqual(
+            self.label(False, "conflict"), ("Conflicting policies", "amber")
+        )
+        self.assertEqual(
+            self.label(False, "InGracePeriod"), ("In grace period", "amber")
+        )
+
+    def test_the_state_is_the_fallback_without_a_flag(self):
+        self.assertEqual(
+            self.label(None, "configmanager")[0], "Managed by Configuration Manager"
+        )
+        self.assertEqual(self.label(None, ""), ("", ""))
 
 
 class DevicePageTests(base.IntuneAppTestCase):
