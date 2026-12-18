@@ -36,6 +36,28 @@ COMPLIANCE_STATES = {
     "configmanager": ("Managed by Configuration Manager", "grey"),
 }
 
+# Intune states that are a kind of "not compliant", worth naming precisely.
+NOT_COMPLIANT_STATES = {"noncompliant", "ingraceperiod", "conflict", "error"}
+
+
+def compliance(device: IntuneDevice) -> tuple[str, str]:
+    """The device's compliance as a chip label and tone, or ``("", "")``.
+
+    Entra's ``is_compliant`` flag is re-read on every sync, but Intune's
+    ``compliance_state`` only weekly, so the flag decides and the state only
+    adds detail when it agrees: a device that turned non-compliant yesterday
+    must not still read "Compliant" here while the header says otherwise.
+    """
+    state = (device.compliance_state or "").lower()
+    if device.is_compliant is True:
+        return "Compliant", "green"
+    if device.is_compliant is False:
+        if state in NOT_COMPLIANT_STATES:
+            return COMPLIANCE_STATES[state]
+        return "Not compliant", "red"
+    return COMPLIANCE_STATES.get(state, ("", ""))
+
+
 # Which platforms a row applies to.
 ALL, MOBILE, DESKTOP, NONE = "all", "mobile", "desktop", "none"
 
@@ -340,11 +362,7 @@ def build_details(
     # Security
     sec = panels["security"]
     state = (device.compliance_state or "").lower()
-    label, tone = COMPLIANCE_STATES.get(state, ("", ""))
-    if not label and device.is_compliant is not None:
-        label, tone = (
-            ("Compliant", "green") if device.is_compliant else ("Not compliant", "red")
-        )
+    label, tone = compliance(device)
     build.add(
         sec,
         Row(
@@ -411,7 +429,11 @@ def build_details(
         ),
         NONE,
     )
-    if device.grace_period_ends_at and state in {"noncompliant", "ingraceperiod"}:
+    if (
+        device.grace_period_ends_at
+        and device.is_compliant is not True
+        and state in NOT_COMPLIANT_STATES
+    ):
         build.add(
             sec,
             Row(
